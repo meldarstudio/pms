@@ -94,7 +94,6 @@ const previewScope = "reservation-preview";
 
 type PreviewParts =
   | [kind: "bill", actions: WorkflowAction[]]
-  | [kind: "billing", pricingKey: string]
   | [kind: "edit", command: WorkflowCommand, pricingKey: string];
 
 export function reservationPreviewKey(id: string, ...parts: PreviewParts) {

@@ -25,10 +25,12 @@ export function StaySection({
       title="Estadía"
       action={
         <Button
+          type="button"
           variant="ghost"
           size="xs"
           className="pointer-coarse:min-h-(--control-h-lg)"
-          onClick={() => edit({ kind: "stay" })}
+          aria-haspopup="dialog"
+          onClick={(event) => edit({ kind: "stay", trigger: event.currentTarget })}
         >
           <PencilIcon data-icon="inline-start" />
           Editar estadía

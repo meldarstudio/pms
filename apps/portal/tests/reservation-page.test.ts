@@ -362,49 +362,6 @@ async function unloadPrevented() {
   return event.defaultPrevented;
 }
 
-it("changes only the selected room through Editar estadía", async () => {
-  page.api.catalog.rooms.push(
-    { id: "room-2", number: "102", roomTypeId: "double" },
-    { id: "room-3", number: "103", roomTypeId: "double" },
-  );
-  const room = saved.rooms[0];
-  saved = {
-    ...saved,
-    status: "checked_in",
-    rooms: [
-      { ...room, roomId: "room-1", roomNumber: "101" },
-      { ...room, id: "line-2", roomId: "room-3", roomNumber: "103" },
-    ],
-  };
-  mockApi();
-  await render();
-  await click("Editar estadía");
-  await page.until(() => !dateTrigger("Hab.").disabled);
-  await React.act(async () => dateTrigger("Hab.").click());
-  await React.act(async () => statusOption("102").click());
-  await page.until(() => !button("Guardar cambios").disabled);
-  assert.equal(writes.length, 0);
-  await submit();
-  await page.until(() => !popup());
-  const rooms = page.container.querySelector('[aria-label="Habitaciones"]')!;
-  assert.deepEqual(
-    Array.from(rooms.children, (room) => room.firstElementChild?.textContent),
-    ["102", "103"],
-  );
-  assert.deepEqual(
-    writes.map((write) => write.actions),
-    [
-      [
-        {
-          type: "edit-room",
-          lineId: "line-1",
-          room: { roomTypeId: "double", roomId: "room-2", adults: 2, children: 0 },
-        },
-      ],
-    ],
-  );
-});
-
 it("shows the selected room's saved nightly prices after viewing another room", async () => {
   const room = saved.rooms[0];
   saved = {
@@ -1416,6 +1373,8 @@ it("saves room edits, removals and additions together after staff review the cur
 
 it("saves stay changes independently with the current server bill", async () => {
   page.mobile();
+  vi.setSystemTime(new Date("2026-10-24T15:00:00Z"));
+  saved = { ...saved, status: "checked_out" };
   let finish!: (response: Response) => void;
   mockApi({
     write: () =>
@@ -1423,28 +1382,35 @@ it("saves stay changes independently with the current server bill", async () => 
         finish = resolve;
       }),
     preview: () => ({
-      billing: { ...saved, subtotalCents: 45000, totalCents: 45000, balanceCents: 45000 },
+      billing: {
+        ...saved,
+        checkOut: "2026-10-22",
+        subtotalCents: 45000,
+        totalCents: 45000,
+        balanceCents: 45000,
+      },
       validation: { issues: [] },
     }),
   });
   await render();
   await click("Editar estadía");
   assert.match(popup()!.textContent, /Editar estadía/);
+  assert.equal(popup()!.getAttribute("data-slot"), "drawer-popup");
   assert.equal(popup()!.querySelector('[name="fullName"]'), null);
   await selectDate("Check-out", "22/10/2026");
-  assert.equal(button("Guardar cambios").disabled, true);
-  await page.until(() => !button("Guardar cambios").disabled);
-  assert.match(popup()!.textContent, /450/);
+  assert.equal(button("Ver cotización").disabled, true);
+  await page.until(() => !button("Ver cotización").disabled);
   await submit();
-  await page.until(
-    () => writes.length === 1 && window.document.body.textContent.includes("Guardando…"),
-  );
-  assert.equal(button("Guardando…").disabled, true);
-  assert.equal(button("Cancelar").disabled, true);
+  assert.match(text(popup()!), /Nuevo total de la reserva S\/ 450/);
+  await submit();
+  await page.until(() => writes.length === 1);
+  assert.equal(button("Confirmar cambios").disabled, true);
+  assert.equal(button("Volver").disabled, true);
   assert.equal(await unloadPrevented(), true);
   await click("Cerrar");
   await submit();
   assert.equal(writes.length, 1);
+  assert.equal(saved.status, "checked_out");
   await React.act(async () => {
     void router.navigate({ to: "/calendar", search: { from: "2026-10-19", span: 14 } });
   });
@@ -1473,21 +1439,34 @@ it("saves stay changes independently with the current server bill", async () => 
   assert.match(page.container.textContent, /3 noches/);
 });
 
-it("preserves a stay draft when the server preview rejects its assignment", async () => {
+it("blocks an occupied-room extension without offering a move and preserves the draft", async () => {
+  saved = {
+    ...saved,
+    status: "checked_in",
+    rooms: [{ ...saved.rooms[0], roomId: "room-1", roomNumber: "101" }],
+  };
   const issue: WorkflowIssue = {
     code: "room is already assigned for those dates",
     field: "roomId",
     roomIndex: 0,
+    date: saved.checkOut,
   };
   mockApi({ preview: () => ({ billing: saved, validation: { issues: [issue] } }) });
   await render();
   await click("Editar estadía");
+  assert.equal(popup()?.getAttribute("data-slot"), "sheet-content");
   await selectDate("Check-out", "22/10/2026");
   await page.until(() => previews.length > 0 && !!popup()?.querySelector('[role="alert"]'));
   await submit();
+  assert.match(text(popup()!), /Hab\. 101 · Noche del 21 de octubre.*ya está reservada/);
+  assert.doesNotMatch(text(popup()!), /Editar habitaciones|Cambiar habitación|Reasignar/);
   assert.equal(writes.length, 0);
   assert.match(dateTrigger("Check-out").textContent, /22 oct 2026/);
-  assert.equal(button("Guardar cambios").disabled, true);
+  assert.equal(button("Ver cotización").disabled, true);
+  assert.deepEqual(
+    previews.map(({ actions }) => actions),
+    [[{ type: "dates", checkIn: saved.checkIn, checkOut: "2026-10-22" }]],
+  );
 });
 
 it("ignores stale stay previews and saves only after the current operational quote arrives", async () => {
@@ -1511,22 +1490,35 @@ it("ignores stale stay previews and saves only after the current operational quo
   await page.until(() => !!finishCurrent);
   await React.act(async () =>
     finishOld({
-      billing: { ...saved, subtotalCents: 45000, totalCents: 45000, balanceCents: 45000 },
+      billing: {
+        ...saved,
+        checkOut: "2026-10-22",
+        subtotalCents: 45000,
+        totalCents: 45000,
+        balanceCents: 45000,
+      },
       validation: { issues: [] },
     }),
   );
-  assert.equal(button("Guardar cambios").disabled, true);
+  assert.equal(button("Ver cotización").disabled, true);
   await submit();
   assert.equal(writes.length, 0);
   await React.act(async () =>
     finishCurrent({
-      billing: { ...saved, subtotalCents: 60000, totalCents: 60000, balanceCents: 60000 },
+      billing: {
+        ...saved,
+        checkOut: "2026-10-23",
+        subtotalCents: 60000,
+        totalCents: 60000,
+        balanceCents: 60000,
+      },
       validation: { issues: [] },
     }),
   );
-  await page.until(() => !button("Guardar cambios").disabled);
-  assert.match(popup()!.textContent, /600/);
-  assert.equal(button("Guardar cambios").disabled, false);
+  await page.until(() => !button("Ver cotización").disabled);
+  await submit();
+  assert.match(text(popup()!), /Nuevo total de la reserva S\/ 600/);
+  assert.equal(button("Confirmar cambios").disabled, false);
   assert.equal(previews.length, 2);
   await submit();
   await page.until(() => !popup());
@@ -1540,20 +1532,20 @@ it("protects a stay draft from background refresh, router navigation and dirty d
   mockApi();
   await render("?origin=calendar&returnTo=from%3D2026-10-12%26span%3D14");
   await click("Editar estadía");
-  await fill("rooms[0].room.adults", "1");
+  await selectDate("Check-out", "22/10/2026");
   saved = { ...saved, rooms: [{ ...saved.rooms[0], adults: 2, children: 1 }] };
   await React.act(async () => {
     await page.client.invalidateQueries({ queryKey: ["reservation", saved.id] });
   });
-  assert.equal(field("rooms[0].room.adults").value, "1");
-  assert.equal(field("rooms[0].room.children").value, "0");
+  assert.match(dateTrigger("Check-out").textContent, /22 oct 2026/);
+  assert.equal(button("Ver cotización").disabled, true);
   await React.act(async () => {
     void router.navigate({ to: "/calendar", search: { from: "2026-10-12", span: 14 } });
   });
   await page.until(() => window.document.body.textContent.includes("Hay cambios sin guardar"));
   assert.equal(router.state.location.pathname, "/reservations/reservation-1");
   await click("Seguir editando");
-  assert.equal(field("rooms[0].room.adults").value, "1");
+  assert.match(dateTrigger("Check-out").textContent, /22 oct 2026/);
   await click("Cerrar");
   await click("Descartar y salir");
   await page.until(() => !popup());

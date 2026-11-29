@@ -1,24 +1,21 @@
 import { useEffect, useRef, useState } from "react";
-import { cn } from "cn";
 import { PlusIcon } from "lucide-react";
 import { toast } from "sonner";
-import { SummaryRow, accountStatus, accountStatusTextTone } from "@/components/balance-status";
 import { CommandRecovery } from "@/components/command-recovery";
-import {
-  StayRoomFields,
-  useRoomAssignmentOptions,
-  type StayEditorProps,
-} from "@/components/stay-editor";
+import { ReservationEditQuote, roomLabel } from "@/components/reservation-edit-quote";
+import { RoomEditorFields, useRoomAssignmentOptions } from "@/components/room-editor-fields";
+import type { StayEditorProps } from "@/components/stay-editor";
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
 import { FieldError, FieldSet } from "@/components/ui/field";
 import { Spinner } from "@/components/ui/spinner";
-import type { ReservationDetail, WorkflowBilling } from "@/lib/api";
-import { formatMoney } from "@/lib/money";
 import { unsavedMessage, useReservationCommands } from "@/lib/reservation-commands";
-import { availableRoomTypeIds, overlappingRoomIds, type RoomDraft } from "@/lib/reservation-editor";
+import {
+  availableRoomTypeIds,
+  matchesEditQuote,
+  overlappingRoomIds,
+} from "@/lib/reservation-editor";
 import { submitForm } from "@/lib/reservation-form";
-import { occupantsLabel } from "@/lib/reservation-list";
 import { useRooms } from "@/lib/queries";
 import { emptyRoomDraft, useStayDraft } from "@/lib/use-stay-draft";
 import { toastError } from "@/lib/toast";
@@ -91,7 +88,7 @@ export function RoomsEditor({ detail, onDirtyChange, onCancel, onSaved }: StayEd
     typesAvailable &&
     !needsRecovery;
   const bill = summary.billing;
-  const quoted = bill && matchesRoomQuote(bill, detail, activeDrafts);
+  const quoted = bill && matchesEditQuote(bill, detail, activeDrafts);
   const opensQuote = summary.billingChanged && !reviewing;
   const canSave =
     canProceed && (!summary.billingChanged || (reviewing && submission.allowed && !!quoted));
@@ -201,7 +198,11 @@ export function RoomsEditor({ detail, onDirtyChange, onCancel, onSaved }: StayEd
         {reviewing ? (
           <section aria-label="Cotización" aria-live="polite" className="flex flex-col gap-3">
             {bill && quoted ? (
-              <RoomsQuote bill={bill} removedRooms={removedRooms} currency={detail.currency} />
+              <ReservationEditQuote
+                bill={bill}
+                removedRooms={removedRooms}
+                currency={detail.currency}
+              />
             ) : bill ? (
               <FieldError>
                 La reserva cambió. Vuelve a cargar la página para cotizar de nuevo.
@@ -280,7 +281,7 @@ export function RoomsEditor({ detail, onDirtyChange, onCancel, onSaved }: StayEd
                 {draft.removed && saved ? (
                   <p className="text-muted-foreground">{roomLabel(saved)} · Se quitará</p>
                 ) : (
-                  <StayRoomFields
+                  <RoomEditorFields
                     form={form}
                     roomIndex={index}
                     errors={errors}
@@ -288,7 +289,6 @@ export function RoomsEditor({ detail, onDirtyChange, onCancel, onSaved }: StayEd
                     availableTypeIds={typeIds}
                     typesReady={catalogReady}
                     blockedRoomIds={blockedRoomIds}
-                    row={null}
                   />
                 )}
                 {!draft.removed && catalogReady && typeUnavailable && (
@@ -341,99 +341,5 @@ export function RoomsEditor({ detail, onDirtyChange, onCancel, onSaved }: StayEd
         </Button>
       </DialogFooter>
     </form>
-  );
-}
-
-function matchesRoomQuote(bill: WorkflowBilling, detail: ReservationDetail, drafts: RoomDraft[]) {
-  if (
-    bill.checkIn !== detail.checkIn ||
-    bill.checkOut !== detail.checkOut ||
-    bill.status !== detail.status ||
-    bill.rooms.length !== drafts.length
-  )
-    return false;
-  const savedIds = new Set(detail.rooms.map(({ id }) => id));
-  return bill.rooms.every((room, index) => {
-    const draft = drafts[index];
-    return (
-      (savedIds.has(draft.id) ? room.id === draft.id : !savedIds.has(room.id)) &&
-      room.roomTypeId === draft.room.roomTypeId &&
-      room.roomId === draft.room.roomId &&
-      room.adults === draft.room.adults &&
-      room.children === draft.room.children
-    );
-  });
-}
-
-type ReservedRoom = ReservationDetail["rooms"][number];
-
-function roomLabel(room: ReservedRoom) {
-  const name = room.roomTypeName ?? "Habitación";
-  return room.roomNumber ? `${name} · Hab. ${room.roomNumber}` : name;
-}
-
-function RoomsQuote({
-  bill,
-  removedRooms,
-  currency,
-}: {
-  bill: WorkflowBilling;
-  removedRooms: ReservedRoom[];
-  currency: string;
-}) {
-  const status = accountStatus(bill);
-  const money = (cents: number) => formatMoney(cents, currency);
-  return (
-    <>
-      <dl className="flex flex-col gap-2 border-b pb-3">
-        <SummaryRow
-          label="Nuevo total de la reserva"
-          value={money(bill.totalCents)}
-          className="items-baseline text-sm font-medium"
-        />
-        <SummaryRow
-          label={
-            <span
-              className={cn(
-                "inline-flex items-center gap-1.5 font-medium",
-                accountStatusTextTone[status.state],
-              )}
-            >
-              <status.Icon aria-hidden className="size-3.5 shrink-0" />
-              {status.label}
-            </span>
-          }
-          value={money(status.cents)}
-          className="items-baseline [&>dd]:text-sm [&>dd]:font-semibold"
-        />
-      </dl>
-      <div className="flex flex-col gap-1">
-        <h4 className="font-medium">Cargos por habitación</h4>
-        <ol aria-label="Cargos de las habitaciones" className="divide-y">
-          {bill.rooms.map((room) => (
-            <li key={room.id} className="flex min-w-0 items-start justify-between gap-3 py-2">
-              <div className="min-w-0">
-                <p className="wrap-anywhere">{room.roomTypeName ?? "Habitación"}</p>
-                <p className="wrap-anywhere text-muted-foreground">
-                  {occupantsLabel([room])} ·{" "}
-                  {room.roomNumber ? `Hab. ${room.roomNumber}` : "Sin asignar"}
-                </p>
-              </div>
-              <span className="shrink-0 tabular-nums">{money(room.totalCents)}</span>
-            </li>
-          ))}
-        </ol>
-      </div>
-      {removedRooms.length > 0 && (
-        <div className="flex flex-col gap-1 border-t pt-3">
-          <h4 className="font-medium">Habitaciones que se quitarán</h4>
-          <ul className="wrap-anywhere text-muted-foreground">
-            {removedRooms.map((room) => (
-              <li key={room.id}>{roomLabel(room)}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </>
   );
 }

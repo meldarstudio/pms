@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSelector } from "@tanstack/react-form";
-import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   previewWorkflow,
   type ReservationDetail,
   type WorkflowAction,
-  type WorkflowBilling,
   type WorkflowCommand,
 } from "./api.ts";
 import { serverFieldErrors } from "./api-error.ts";
@@ -25,7 +24,6 @@ import { blurThenChange, useReservationForm } from "./reservation-form.tsx";
 import {
   detailsDefaults,
   detailsSchema,
-  detailsSummaryRooms,
   schemaErrors,
   workflowDrafts,
   type DetailsValues,
@@ -60,19 +58,11 @@ export function useStayDraft({
   roomsOnly?: boolean;
   previewEnabled?: boolean;
 }) {
-  const queryClient = useQueryClient();
   const roomTypes = useRoomTypes();
-  const [defaults, setDefaults] = useState(() => detailsDefaults(detail));
+  const [defaults] = useState(() => detailsDefaults(detail));
   const schema = useMemo(
     () => detailsSchema(roomTypes.data ?? [], { saved: detail }),
     [roomTypes.data, detail],
-  );
-  const pricingSchema = useMemo(
-    () => detailsSchema(roomTypes.data ?? [], { validateOperations: false }),
-    [roomTypes.data],
-  );
-  const rejectedFields = useRef<{ values: DetailsValues; fields: Record<string, string> } | null>(
-    null,
   );
   const form = useReservationForm({
     defaultValues: defaults,
@@ -80,13 +70,6 @@ export function useStayDraft({
     validators: {
       onDynamic: ({ value }) => {
         const fields = schemaErrors(schema.safeParse(value));
-        for (const name of ["checkOut"] as const) {
-          if (
-            rejectedFields.current?.fields[name] &&
-            value[name] === rejectedFields.current.values[name]
-          )
-            fields[name] = rejectedFields.current.fields[name];
-        }
         return Object.keys(fields).length ? { fields } : undefined;
       },
     },
@@ -100,58 +83,51 @@ export function useStayDraft({
   const validation = schema.safeParse(values);
   const localErrors = schemaErrors(validation);
   const countsValid = validation.success && !!roomTypes.data;
-  const pricingValid = roomsOnly
-    ? countsValid
-    : pricingSchema.safeParse(values).success && !!roomTypes.data;
-  const reservationChanged =
-    roomsOnly && JSON.stringify(defaults) !== JSON.stringify(detailsDefaults(detail));
-  const changes = roomEdits(detail, drafts);
+  const reservationChanged = JSON.stringify(defaults) !== JSON.stringify(detailsDefaults(detail));
+  const changes = roomsOnly ? roomEdits(detail, drafts) : [];
   if (!roomsOnly && (stay.checkIn !== detail.checkIn || stay.checkOut !== detail.checkOut))
-    changes.unshift({ type: "dates", ...stay });
-  const dirty = roomsOnly ? !unchanged : changes.length > 0 || (!validation.success && !unchanged);
+    changes.push({ type: "dates", ...stay });
+  const dirty = !unchanged;
   const previewActions = validationPreviewActions(changes);
   const validationNeeded = previewActions.length > 0;
   const billingDirty = hasBillingChanges(detail, changes);
   const editCommand = useDraftCommand(JSON.stringify(changes));
   const validationCommand = useDraftCommand(JSON.stringify(previewActions));
   const [previewCommand, setPreviewCommand] = useState(validationCommand);
-  const pricingKey = billingPreviewKey(detail, previewActions);
   const requestPricingKey = billingPreviewKey(detail, previewCommand.actions);
-  const quote = useQuery<WorkflowBilling>({
-    queryKey: reservationPreviewKey(detail.id, "billing", pricingKey),
-    queryFn: skipToken,
-  });
   useEffect(() => {
     const timer = setTimeout(() => setPreviewCommand(validationCommand), 300);
     return () => clearTimeout(timer);
   }, [validationCommand]);
   const editPreview = useQuery({
     queryKey: reservationPreviewKey(detail.id, "edit", previewCommand, requestPricingKey),
-    queryFn: async () => {
-      const result = await previewWorkflow(detail.id, previewCommand);
-      queryClient.setQueryData(
-        reservationPreviewKey(detail.id, "billing", requestPricingKey),
-        result.billing,
-      );
-      return result;
-    },
+    queryFn: () => previewWorkflow(detail.id, previewCommand),
     enabled:
       previewEnabled &&
       !reservationChanged &&
       validationNeeded &&
       previewCommand.actions.length > 0 &&
       previewCommand === validationCommand &&
-      pricingValid,
+      countsValid,
     retry: false,
     refetchOnWindowFocus: false,
   });
   const previewCurrent = previewCommand === validationCommand;
-  const previewLoaded = previewCurrent && editPreview.isSuccess && !editPreview.isFetching;
+  const previewLoaded =
+    previewEnabled &&
+    !reservationChanged &&
+    previewCurrent &&
+    editPreview.isSuccess &&
+    !editPreview.isFetching;
   const previewReady =
     !validationNeeded || (previewLoaded && editPreview.data.validation.issues.length === 0);
   const previewFields = useMemo(
     () =>
-      validationNeeded && previewCurrent && !editPreview.isFetching
+      previewEnabled &&
+      !reservationChanged &&
+      validationNeeded &&
+      previewCurrent &&
+      !editPreview.isFetching
         ? editPreview.data && editPreview.isSuccess
           ? previewFieldErrors(editPreview.data.validation.issues, values.rooms)
           : serverFieldErrors(editPreview.error, "details")
@@ -161,6 +137,8 @@ export function useStayDraft({
       editPreview.data,
       editPreview.isSuccess,
       editPreview.isFetching,
+      previewEnabled,
+      reservationChanged,
       validationNeeded,
       previewCurrent,
       values.rooms,
@@ -169,31 +147,8 @@ export function useStayDraft({
   useEffect(() => {
     setServerErrors(form, previewFields ?? {});
   }, [form, previewFields]);
-  const billing = roomsOnly
-    ? previewEnabled && !reservationChanged && pricingValid && previewLoaded && previewReady
-      ? editPreview.data.billing
-      : undefined
-    : billingDirty
-      ? pricingValid
-        ? quote.data
-        : undefined
-      : detail;
-
-  function reset(saved: ReservationDetail) {
-    rejectedFields.current = null;
-    const next = detailsDefaults(saved);
-    setDefaults(next);
-    form.reset(next);
-  }
-
-  function rejectSave(fields: Record<string, string>) {
-    rejectedFields.current = { values, fields };
-    form.setErrorMap({ onDynamic: { fields } });
-  }
-
   return {
     form,
-    values,
     drafts,
     reservationChanged,
     stay,
@@ -202,30 +157,30 @@ export function useStayDraft({
     submitting,
     errors: { ...localErrors, ...previewFields },
     minimumCheckOut: minimumCheckOut(stay.checkIn),
-    changeCheckIn(checkIn: string) {
+    changeCheckIn: (checkIn: string) => {
       const next = changeCheckIn({ checkIn, checkOut: form.getFieldValue("checkOut") }, checkIn);
       form.setFieldValue("checkOut", next.checkOut);
     },
     submission: {
       command: editCommand,
       valid: countsValid,
-      allowed: countsValid && dirty && previewReady,
-      disabled:
-        !dirty || roomTypes.isPending || roomTypes.isError || (pricingValid && !previewReady),
+      allowed: countsValid && dirty && !reservationChanged && previewReady,
     },
     summary: {
-      billing,
-      rooms: detailsSummaryRooms(values, billing?.rooms),
+      billing: countsValid && previewLoaded && previewReady ? editPreview.data.billing : undefined,
       billingChanged: billingDirty,
+      issues: previewLoaded ? editPreview.data.validation.issues : [],
       calculating:
-        (roomsOnly ? validationNeeded : billingDirty) &&
-        pricingValid &&
-        !billing &&
-        (!roomsOnly || !previewLoaded) &&
-        (!editPreview.error || !previewCurrent || editPreview.isFetching),
-      error:
+        previewEnabled &&
+        !reservationChanged &&
         validationNeeded &&
-        pricingValid &&
+        countsValid &&
+        (!previewCurrent || editPreview.isPending || editPreview.isFetching),
+      error:
+        previewEnabled &&
+        !reservationChanged &&
+        validationNeeded &&
+        countsValid &&
         previewCurrent &&
         !editPreview.isFetching &&
         !previewFields
@@ -233,7 +188,5 @@ export function useStayDraft({
           : null,
       retry: editPreview.refetch,
     },
-    reset,
-    rejectSave,
   };
 }

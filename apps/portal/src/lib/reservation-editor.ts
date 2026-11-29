@@ -4,6 +4,7 @@ import type {
   ReservationDetail,
   StayingGuest,
   WorkflowAction,
+  WorkflowBilling,
   WorkflowRoom,
   WorkflowIssue,
 } from "./api.ts";
@@ -14,6 +15,32 @@ export type RoomDraft = {
   room: WorkflowRoom;
   removed: boolean;
 };
+
+export function matchesEditQuote(
+  bill: WorkflowBilling,
+  detail: ReservationDetail,
+  drafts: RoomDraft[],
+  stay: Pick<ReservationDetail, "checkIn" | "checkOut"> = detail,
+) {
+  if (
+    bill.checkIn !== stay.checkIn ||
+    bill.checkOut !== stay.checkOut ||
+    bill.status !== detail.status ||
+    bill.rooms.length !== drafts.length
+  )
+    return false;
+  const savedIds = new Set(detail.rooms.map(({ id }) => id));
+  return bill.rooms.every((room, index) => {
+    const draft = drafts[index];
+    return (
+      (savedIds.has(draft.id) ? room.id === draft.id : !savedIds.has(room.id)) &&
+      room.roomTypeId === draft.room.roomTypeId &&
+      room.roomId === draft.room.roomId &&
+      room.adults === draft.room.adults &&
+      room.children === draft.room.children
+    );
+  });
+}
 
 export function previewFieldErrors(
   issues: WorkflowIssue[],

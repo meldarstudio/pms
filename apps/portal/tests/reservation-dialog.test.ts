@@ -19,6 +19,7 @@ let query: BrowserTest["query"];
 let forms: typeof import("../src/components/reservation-entry-forms.tsx");
 let dialogs: typeof import("../src/components/room-booking-dialog.tsx");
 let stayEditors: typeof import("../src/components/stay-editor.tsx");
+let roomsEditors: typeof import("../src/components/rooms-editor.tsx");
 let newBookings: typeof import("../src/components/new-booking.tsx");
 let commands: typeof import("../src/lib/reservation-commands.ts");
 type CreateBookingInput = Parameters<typeof import("../src/lib/api.ts").createWorkflowBooking>[0];
@@ -46,6 +47,9 @@ beforeAll(async () => {
   stayEditors = (await server.ssrLoadModule(
     "/src/components/stay-editor.tsx",
   )) as typeof stayEditors;
+  roomsEditors = (await server.ssrLoadModule(
+    "/src/components/rooms-editor.tsx",
+  )) as typeof roomsEditors;
   newBookings = (await server.ssrLoadModule(
     "/src/components/new-booking.tsx",
   )) as typeof newBookings;
@@ -174,19 +178,6 @@ const stayEditor = (reservation: ReservationDetail) =>
     onSaved: () => {},
   });
 
-async function renderCachedEditor(reservation: () => ReservationDetail) {
-  client.setQueryData(["reservation", reservation().id], reservation());
-  function Editor() {
-    const cached = query.useQuery<ReservationDetail>({
-      queryKey: ["reservation", reservation().id],
-      queryFn: async () => reservation(),
-      staleTime: Infinity,
-    });
-    return stayEditor(cached.data!);
-  }
-  await render(React.createElement(Editor));
-}
-
 async function renderPaymentEntry(reservation: () => ReservationDetail) {
   client.setQueryData(["reservation", reservation().id], reservation());
   function Entry() {
@@ -267,51 +258,50 @@ function previewResponse(billing: WorkflowBilling, issues: WorkflowIssue[] = [])
   return Response.json({ billing, validation: { issues } });
 }
 
-function doubleAvailability(free: number, freeRoomIds: string[]) {
-  return {
-    checkIn: "2026-10-14",
-    checkOut: "2026-10-16",
-    nights: 2,
-    currency: "PEN",
-    roomTypes: [
-      { id: "double", name: "Doble", maxAdults: 2, maxChildren: 2, free, freeRoomIds },
-    ].map((type) => ({ ...type, totalCents: 0, nights: [] })),
+it("recovers an uncertain room addition with the same request", async () => {
+  const initial = detail();
+  const quoted = {
+    ...initial,
+    subtotalCents: 60000,
+    totalCents: 60000,
+    balanceCents: 60000,
+    rooms: [
+      initial.rooms[0],
+      { ...initial.rooms[0], id: "line-2", roomId: null, roomNumber: null },
+    ],
   };
-}
-
-it("adds a new room without repricing saved rooms and retries a failed save", async () => {
   const writes: WorkflowCommand[] = [];
   mockApi(
     async (path, command) => {
-      if (path.endsWith("/preview"))
-        return previewResponse({
-          ...detail(),
-          subtotalCents: 60000,
-          totalCents: 60000,
-          balanceCents: 60000,
-        });
+      if (path.endsWith("/preview")) return previewResponse(quoted);
       writes.push(command);
       return writes.length === 1
         ? Response.json({ error: "Temporary save failure" }, { status: 503 })
-        : Response.json(detail());
+        : Response.json(quoted);
     },
     { roomCount: 3 },
   );
-  await renderCachedEditor(detail);
-  await until(
-    () => !!window.document.querySelector('[name="rooms[0].room.adults"]'),
-    "The details form must load",
+  await render(
+    React.createElement(roomsEditors.RoomsEditor, {
+      detail: initial,
+      onDirtyChange: () => {},
+      onCancel: () => {},
+      onSaved: () => {},
+    }),
   );
+  await until(() => container.textContent.includes("Agregar habitación"));
   await until(() => !button("Agregar habitación").disabled, "Room availability must load");
   await page.click("Agregar habitación");
-  await until(() => !button("Guardar cambios").disabled, "The added room preview must load");
-  assert.equal(summaryAmount("Total"), "S/600");
-  await page.click("Guardar cambios");
+  await choose("Tipo de habitación", "Doble", 1);
+  await page.click("Ver cotización");
+  await until(() => !button("Confirmar cambios").disabled, "The added room preview must load");
+  assert.equal(summaryAmount("Nuevo total de la reserva"), "S/600");
+  await page.click("Confirmar cambios");
   await until(
-    () => writes.length === 1 && !button("Guardar cambios").disabled,
+    () => writes.length === 1 && container.textContent.includes("Comprobar intento anterior"),
     "A failed save must keep the draft retryable",
   );
-  await page.click("Guardar cambios");
+  await page.click("Comprobar intento anterior");
   await until(() => writes.length === 2, "Retry must save the same new room");
   assert.deepEqual(writes[1], writes[0]);
   assert.deepEqual(writes[0].actions, [
@@ -1029,104 +1019,12 @@ it("protects a new reservation draft, blocks closing during creation, then opens
   assert.equal(page.api.requests("POST", /\/commands$/).length, 0, "Creating records no payment");
 });
 
-it("keeps an extension price visible and identifies the conflicting room without exposing its ID", async () => {
-  const initial = detail();
-  let writes = 0;
-  const previews: WorkflowCommand[] = [];
-  let finishPreview!: () => void;
-  mockApi(async (path, command) => {
-    if (path.endsWith("/commands")) {
-      writes++;
-      return Response.json(initial);
-    }
-    previews.push(command);
-    const assignment = command.actions.find((action) => action.type === "edit-room");
-    const conflict =
-      !assignment || assignment.type !== "edit-room" || assignment.room.roomId !== null;
-    const response = previewResponse(
-      {
-        ...initial,
-        checkOut: "2026-10-17",
-        subtotalCents: 45000,
-        totalCents: 45000,
-        balanceCents: 45000,
-        rooms: [{ ...initial.rooms[0], subtotalCents: 45000, totalCents: 45000 }],
-      },
-      conflict
-        ? [
-            {
-              code: "room is already assigned for those dates",
-              roomIndex: 0,
-              field: "roomId",
-            },
-          ]
-        : [],
-    );
-    return previews.length === 2
-      ? new Promise<Response>((resolve) => {
-          finishPreview = () => resolve(response);
-        })
-      : response;
-  });
-  page.api.on("GET", "/availability", ({ url }) =>
-    url.searchParams.get("checkOut") === "2026-10-17"
-      ? doubleAvailability(0, [])
-      : doubleAvailability(1, ["room-1"]),
-  );
-  await render(stayEditor(initial));
+async function selectStayCheckout(day: string) {
   await React.act(async () => fieldTrigger("Check-out").click());
-  const day = Array.from(
-    window.document.querySelectorAll<HTMLButtonElement>("button[data-day]"),
-  ).find((button) => button.textContent.trim() === "17");
-  assert.ok(day);
-  await React.act(async () => day.click());
-  const room = fieldTrigger("Hab.");
-  await until(
-    () => room.getAttribute("aria-invalid") === "true",
-    "Conflict must mark the assigned room",
-  );
-  assert.equal(room.querySelector('[data-slot="select-value"]')?.textContent.trim(), "101");
-  assert.equal(button("Guardar cambios").disabled, true);
-  const error = window.document.getElementById(room.getAttribute("aria-describedby")!)!;
-  assert.ok(error.textContent.includes("ocupada para esas fechas"));
-  assert.equal(container.querySelector("aside")!.contains(error), false);
-  const subtotal = Array.from(container.querySelectorAll("dt")).find(
-    (item) => item.textContent === "Total",
-  )!;
-  assert.equal(subtotal.nextElementSibling?.textContent.replace(/\s/g, ""), "S/450");
-  assert.equal(summaryAmount("Saldo pendiente"), "S/450");
-  assert.equal(container.textContent.includes("Reintentar"), false);
-  assert.equal(container.textContent.includes("Calculando…"), false);
-  await submit();
-  assert.equal(writes, 0);
-  await React.act(async () => room.click());
-  const options = Array.from(window.document.querySelectorAll<HTMLElement>('[role="option"]'));
-  assert.equal(
-    options.find((item) => item.textContent.trim() === "101")?.getAttribute("aria-disabled"),
-    "true",
-  );
-  const unassigned = options.find((item) => item.textContent.trim() === "Sin asignar")!;
-  await React.act(async () => unassigned.click());
-  const assertQuoteVisible = () => {
-    assert.equal(subtotal.nextElementSibling?.textContent.replace(/\s/g, ""), "S/450");
-    assert.equal(container.textContent.includes("Calculando…"), false);
-    assert.equal(button("Guardar cambios").disabled, true);
-  };
-  assertQuoteVisible();
-  await flush(150);
-  assertQuoteVisible();
-  await until(() => previews.length === 2, "Assignment must be revalidated");
-  assertQuoteVisible();
-  await React.act(async () => finishPreview());
-  await until(
-    () => !button("Guardar cambios").disabled,
-    "Clearing the assignment must resolve the conflict",
-  );
-  assert.equal(room.getAttribute("aria-invalid"), "false");
-  assert.equal(window.document.body.textContent.includes("ocupada para esas fechas"), false);
-  assert.equal(subtotal.nextElementSibling?.textContent.replace(/\s/g, ""), "S/450");
-  assert.equal(previews.length, 2);
-});
+  const button = window.document.querySelector<HTMLButtonElement>(`button[data-day="${day}"]`);
+  assert.ok(button, `Missing date ${day}`);
+  await React.act(async () => button.click());
+}
 
 it("retries a failed stay preview without losing its draft", async () => {
   const previews: WorkflowCommand[] = [];
@@ -1135,15 +1033,15 @@ it("retries a failed stay preview without losing its draft", async () => {
     previews.push(command);
     return previews.length === 1
       ? Response.json({ error: "Temporary preview failure" }, { status: 503 })
-      : previewResponse(detail());
+      : previewResponse({ ...detail(), checkOut: "2026-10-17" });
   });
   await render(stayEditor(detail()));
-  await fill("rooms[0].room.adults", "2");
+  await selectStayCheckout("17/10/2026");
   await until(() => window.document.body.textContent.includes("Temporary preview failure"));
-  assert.equal(button("Guardar cambios").disabled, true);
+  assert.equal(button("Ver cotización").disabled, true);
   await React.act(async () => button("Reintentar").click());
-  await until(() => !button("Guardar cambios").disabled);
-  assert.equal(control("rooms[0].room.adults").value, "2");
+  await until(() => !button("Ver cotización").disabled);
+  assert.match(fieldTrigger("Check-out").textContent, /17 oct 2026/);
   assert.equal(previews.length, 2);
   assert.deepEqual(previews[1].actions, previews[0].actions);
 });

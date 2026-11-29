@@ -21,7 +21,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  wideDialogContent,
 } from "@/components/ui/dialog";
 import {
   Drawer,
@@ -76,7 +75,7 @@ import { toast } from "sonner";
 import { toastError } from "@/lib/toast";
 
 export type ReservationEditorTarget =
-  | { kind: "stay" }
+  | { kind: "stay"; trigger: HTMLButtonElement }
   | { kind: "rooms"; trigger: HTMLButtonElement }
   | { kind: "contact" }
   | { kind: "guest"; id?: string }
@@ -150,7 +149,8 @@ export function ReservationPageEditor({
   const { send, saving } = useReservationCommands(detail.id);
   const [issued, setIssued] = useState<ReservationCoupon | null>(null);
   const editRooms = target.kind === "rooms";
-  const fullScreen = ["stay", "contact", "guest", "payment"].includes(target.kind);
+  const stayPanel = target.kind === "stay" || editRooms;
+  const fullScreen = ["contact", "guest", "payment"].includes(target.kind);
   const isMobile = useIsMobile();
   const isTablet = useIsTablet();
   const [asDrawer] = useState(() => isMobile || isTablet);
@@ -197,12 +197,11 @@ export function ReservationPageEditor({
     else finish();
   }
   const title = issued ? "Cupón emitido" : editorTitle(target, detail);
-  const finalFocus =
-    target.kind === "rooms"
-      ? () => (target.trigger.isConnected ? target.trigger : true)
-      : undefined;
-  const descriptionText = editRooms
-    ? stayRange(detail.checkIn, detail.checkOut)
+  const finalFocus = stayPanel
+    ? () => (target.trigger.isConnected ? target.trigger : true)
+    : undefined;
+  const descriptionText = stayPanel
+    ? `${target.kind === "stay" ? "Estadía actual: " : ""}${stayRange(detail.checkIn, detail.checkOut)}`
     : target.kind === "status" &&
         target.status === "confirmed" &&
         (detail.status === "cancelled" || detail.status === "no_show")
@@ -346,13 +345,13 @@ export function ReservationPageEditor({
             finalFocus={finalFocus}
             className={cn(
               "overflow-hidden pb-[env(safe-area-inset-bottom)] data-[swipe-axis=y]:[--drawer-content-max-height:min(90dvh,calc(var(--reservation-viewport-height,100dvh)-1rem))] data-[swipe-direction=down]:bottom-(--reservation-keyboard-inset,0px)",
-              editRooms && "data-[swipe-axis=y]:h-(--drawer-content-max-height)",
+              stayPanel && "data-[swipe-axis=y]:h-(--drawer-content-max-height)",
             )}
           >
             <DrawerHeader
               className={cn(
                 "shrink-0 border-b pb-4 group-data-[swipe-axis=y]/drawer-popup:text-left",
-                editRooms && "py-3",
+                stayPanel && "py-3",
               )}
             >
               <div className="flex items-start gap-2">
@@ -370,7 +369,7 @@ export function ReservationPageEditor({
                 </DrawerClose>
               </div>
             </DrawerHeader>
-            {editRooms ? (
+            {stayPanel ? (
               body
             ) : (
               <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain p-4">
@@ -379,7 +378,7 @@ export function ReservationPageEditor({
             )}
           </DrawerContent>
         </Drawer>
-      ) : editRooms ? (
+      ) : stayPanel ? (
         <Sheet
           open
           onOpenChange={(open) => {
@@ -420,7 +419,6 @@ export function ReservationPageEditor({
               "flex max-h-[90svh] flex-col overflow-hidden sm:max-w-lg max-sm:top-[calc(var(--reservation-viewport-top,0px)+var(--reservation-viewport-height,100dvh)/2)] max-sm:max-h-[calc(var(--reservation-viewport-height,100dvh)-2rem)]",
               fullScreen &&
                 "max-sm:top-(--reservation-viewport-top,0px) max-sm:left-0 max-sm:h-(--reservation-viewport-height,100dvh) max-sm:max-h-(--reservation-viewport-height,100dvh) max-sm:max-w-full max-sm:translate-x-0 max-sm:translate-y-0 max-sm:pt-[max(1rem,env(safe-area-inset-top))] max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] max-sm:safe-area-padding-x max-sm:transition-none",
-              target.kind === "stay" && wideDialogContent,
             )}
           >
             <DialogHeader className="shrink-0">

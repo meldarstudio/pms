@@ -691,6 +691,7 @@ export type WorkflowIssue = {
   code: string;
   roomIndex: number;
   field: "roomId" | "roomTypeId" | "occupancy";
+  date?: string;
 };
 export type WorkflowPreview = {
   billing: WorkflowBilling;

@@ -108,6 +108,10 @@ Calendar check-in and checkout dates shared by every reserved room, independent 
 the viewer's timezone. A stay night includes check-in and excludes checkout.
 _Avoid_: Arrival/departure timestamps
 
+**Stay date change / Editar estadía**:
+A change to the shared check-in or checkout date for every reserved room in a reservation.
+_Avoid_: Room edit, check-in, checkout
+
 **Same-day arrival**:
 A stay whose check-in is the property date and whose checkout is a later date.
 _Avoid_: Day use, zero-night stay

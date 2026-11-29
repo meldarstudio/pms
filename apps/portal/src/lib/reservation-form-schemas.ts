@@ -54,13 +54,7 @@ const room = z.object({
 export const capacityMessage = "La habitación no tiene capacidad para todos los huéspedes.";
 export const detailsSchema = (
   types: RoomType[],
-  {
-    validateOperations = true,
-    saved,
-  }: {
-    validateOperations?: boolean;
-    saved?: Pick<ReservationDetail, "checkIn" | "checkOut" | "status" | "rooms">;
-  } = {},
+  { saved }: { saved?: Pick<ReservationDetail, "checkIn" | "checkOut" | "status" | "rooms"> } = {},
 ) =>
   z
     .object({
@@ -125,7 +119,6 @@ export const detailsSchema = (
           Number(draft.room.adults) !== previous.adults ||
           Number(draft.room.children) !== previous.children;
         if (
-          validateOperations &&
           (revalidateAll || changed) &&
           adults.success &&
           children.success &&
@@ -135,7 +128,7 @@ export const detailsSchema = (
         )
           ctx.addIssue({ code: "custom", path, message: capacityMessage });
         if (draft.room.roomId) {
-          if (validateOperations && assignments.has(draft.room.roomId))
+          if (assignments.has(draft.room.roomId))
             ctx.addIssue({
               code: "custom",
               path: [...path, "roomId"],
@@ -175,33 +168,6 @@ export function workflowDrafts(values: DetailsValues): RoomDraft[] {
   }));
 }
 
-export function detailsSummaryRooms(
-  values: DetailsValues,
-  pricedRooms: ReservationDetail["rooms"] | undefined,
-) {
-  return values.rooms
-    .filter((draft) => !draft.removed)
-    .map((draft, index) => {
-      const priced = pricedRooms?.[index];
-      const adults = count(1, "").safeParse(draft.room.adults);
-      const children = count(0, "").safeParse(draft.room.children);
-      return {
-        key: draft.id,
-        roomTypeId: draft.room.roomTypeId,
-        roomTypeName: priced?.roomTypeName,
-        adults: adults.success ? Number(adults.data) : null,
-        children: children.success ? Number(children.data) : null,
-        nights: priced?.nights,
-        charges: priced
-          ? {
-              subtotalCents: priced.subtotalCents,
-              discountCents: priced.discountCents,
-              totalCents: priced.totalCents,
-            }
-          : null,
-      };
-    });
-}
 export const guestSchema = z.object({
   id: z.uuid(),
   fullName: z
