@@ -16,7 +16,7 @@ export type RoomDraft = {
   removed: boolean;
 };
 
-export function matchesEditQuote(
+export function billMatchesStayDraft(
   bill: WorkflowBilling,
   detail: ReservationDetail,
   drafts: RoomDraft[],
@@ -192,9 +192,12 @@ export function billingPreviewKey(detail: ReservationDetail, actions: WorkflowAc
       id: detail.id,
       checkIn: detail.checkIn,
       checkOut: detail.checkOut,
-      cancelled: detail.status === "cancelled",
+      status: detail.status,
       savedDiscountCents: detail.savedDiscountCents,
       paidCents: detail.paidCents,
+      totalCents: detail.totalCents,
+      balanceCents: detail.balanceCents,
+      pendingRefundCents: detail.pendingRefundCents,
       rooms: detail.rooms.map(({ id, roomTypeId, nights }) => ({
         id,
         roomTypeId,

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef } from "react";
 import { useSelector } from "@tanstack/react-form";
-import { GuestCount } from "@/components/guest-count";
+import { RoomOccupancyFields, roomOccupancyLimits } from "@/components/room-occupancy-fields";
 import { FieldError, FieldGroup } from "@/components/ui/field";
 import { nightsBetween } from "@/lib/dates";
 import { useAvailability, useRooms, useRoomTypes } from "@/lib/queries";
@@ -119,28 +119,14 @@ export const RoomEditorFields = withReservationForm({
             )}
           </form.AppField>
         </FieldGroup>
-        <FieldGroup className="grid grid-cols-2">
-          <GuestCount
-            label="Adultos"
-            value={Number(room.adults)}
-            min={1}
-            max={Math.min(100, type?.maxAdults ?? 100)}
-            errorId={capacity ? capacityId : undefined}
-            onChange={(value) =>
-              form.setFieldValue(`rooms[${roomIndex}].room.adults`, String(value))
-            }
-          />
-          <GuestCount
-            label="Niños"
-            value={Number(room.children)}
-            min={0}
-            max={Math.min(100, type?.maxChildren ?? 100)}
-            errorId={capacity ? capacityId : undefined}
-            onChange={(value) =>
-              form.setFieldValue(`rooms[${roomIndex}].room.children`, String(value))
-            }
-          />
-        </FieldGroup>
+        <RoomOccupancyFields
+          counts={{ adults: Number(room.adults), children: Number(room.children) }}
+          limits={roomOccupancyLimits(type)}
+          errorId={capacity ? capacityId : undefined}
+          onChange={(key, value) =>
+            form.setFieldValue(`rooms[${roomIndex}].room.${key}`, String(value))
+          }
+        />
         {capacity && <FieldError id={capacityId}>{capacity}</FieldError>}
         {typeError && <FieldError id={typeErrorId}>{typeError}</FieldError>}
         {assignmentError && <FieldError id={assignmentErrorId}>{assignmentError}</FieldError>}

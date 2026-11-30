@@ -340,6 +340,10 @@ An online price, rate plan, and required initial payment for every room request 
 stay, valid for 10 minutes, without holding inventory.
 _Avoid_: Hold, preview, reservation
 
+**Staff bill preview / Cotización**:
+The projected charges and balance for unsaved changes to an existing reservation.
+_Avoid_: Online quote, saved bill
+
 **Public checkout**:
 A guest's private online review of a stay draft's room requests under one rate plan, opened
 when the guest continues to review, reachable only with its secret token. It holds that

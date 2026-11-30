@@ -13,7 +13,7 @@ export function roomLabel(room: ReservedRoom) {
   return room.roomNumber ? `${name} · Hab. ${room.roomNumber}` : name;
 }
 
-export function ReservationEditQuote({
+export function ReservationEditBill({
   bill,
   removedRooms = [],
   previousStay,

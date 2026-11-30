@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { PlusIcon } from "lucide-react";
 import { toast } from "sonner";
 import { CommandRecovery } from "@/components/command-recovery";
-import { ReservationEditQuote, roomLabel } from "@/components/reservation-edit-quote";
+import { ReservationEditBill, roomLabel } from "@/components/reservation-edit-bill";
 import { RoomEditorFields, useRoomAssignmentOptions } from "@/components/room-editor-fields";
 import type { StayEditorProps } from "@/components/stay-editor";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { unsavedMessage, useReservationCommands } from "@/lib/reservation-commands";
 import {
   availableRoomTypeIds,
-  matchesEditQuote,
+  billMatchesStayDraft,
   overlappingRoomIds,
 } from "@/lib/reservation-editor";
 import { submitForm } from "@/lib/reservation-form";
@@ -88,10 +88,11 @@ export function RoomsEditor({ detail, onDirtyChange, onCancel, onSaved }: StayEd
     typesAvailable &&
     !needsRecovery;
   const bill = summary.billing;
-  const quoted = bill && matchesEditQuote(bill, detail, activeDrafts);
-  const opensQuote = summary.billingChanged && !reviewing;
+  const billMatchesDraft = bill && billMatchesStayDraft(bill, detail, activeDrafts);
+  const opensReview = summary.billingChanged && !reviewing;
   const canSave =
-    canProceed && (!summary.billingChanged || (reviewing && submission.allowed && !!quoted));
+    canProceed &&
+    (!summary.billingChanged || (reviewing && submission.allowed && !!billMatchesDraft));
   const issues = Object.values(errors).map((message) => ({ message }));
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
   useEffect(() => heading.current?.focus(), [reviewing]);
@@ -151,7 +152,7 @@ export function RoomsEditor({ detail, onDirtyChange, onCancel, onSaved }: StayEd
       onSubmit={(event) =>
         void submitForm(event, async () => {
           if (busy || !canProceed) return;
-          if (opensQuote) setReviewing(true);
+          if (opensReview) setReviewing(true);
           else if (canSave) await form.handleSubmit();
         })
       }
@@ -167,7 +168,7 @@ export function RoomsEditor({ detail, onDirtyChange, onCancel, onSaved }: StayEd
         )}
       </header>
       <div
-        key={reviewing ? "quote" : "rooms"}
+        key={reviewing ? "review" : "rooms"}
         className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 pt-1 pb-4"
       >
         <CommandRecovery
@@ -197,8 +198,8 @@ export function RoomsEditor({ detail, onDirtyChange, onCancel, onSaved }: StayEd
         )}
         {reviewing ? (
           <section aria-label="Cotización" aria-live="polite" className="flex flex-col gap-3">
-            {bill && quoted ? (
-              <ReservationEditQuote
+            {bill && billMatchesDraft ? (
+              <ReservationEditBill
                 bill={bill}
                 removedRooms={removedRooms}
                 currency={detail.currency}
@@ -329,13 +330,13 @@ export function RoomsEditor({ detail, onDirtyChange, onCancel, onSaved }: StayEd
         >
           {reviewing ? "Volver" : "Cancelar"}
         </Button>
-        <Button type="submit" disabled={busy || !(opensQuote ? canProceed : canSave)}>
+        <Button type="submit" disabled={busy || !(opensReview ? canProceed : canSave)}>
           {submitting && <Spinner data-icon="inline-start" />}
           {submitting
             ? "Guardando…"
             : reviewing
               ? "Confirmar cambios"
-              : opensQuote
+              : opensReview
                 ? "Ver cotización"
                 : "Guardar"}
         </Button>

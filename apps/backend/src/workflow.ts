@@ -22,7 +22,7 @@ import {
   roomTypes,
 } from "./db/schema";
 import { HttpError, rethrowConflict } from "./http";
-import { peakOccupancy, type GridClosure, type GridStay } from "./lib/inventory-grid";
+import { peakRoomLoad, type GridClosure, type GridStay } from "./lib/inventory-grid";
 import { holdsInventory, inventoryStatuses } from "./lib/statuses";
 import { ratePlans, termColumns } from "./lib/rate-plans";
 import { acceptPhone, requireStay } from "./rules";
@@ -473,7 +473,7 @@ function availabilityIssues(
       checkOut,
     })),
   ];
-  const peaks = peakOccupancy(requireStay(checkIn, checkOut), lines, closures);
+  const peaks = peakRoomLoad(requireStay(checkIn, checkOut), lines, closures);
   const overlaps = (a: string, b: string, c: string, d: string) => a < d && b > c;
   for (const [roomIndex, line] of state.lines.entries()) {
     const capacity = physical.filter((r) => r.roomTypeId === line.roomTypeId).length;

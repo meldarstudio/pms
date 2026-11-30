@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { CircleAlertIcon } from "lucide-react";
 import { toast } from "sonner";
 import { CommandRecovery } from "@/components/command-recovery";
-import { ReservationEditQuote } from "@/components/reservation-edit-quote";
+import { ReservationEditBill } from "@/components/reservation-edit-bill";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
@@ -12,7 +12,7 @@ import type { ReservationDetail } from "@/lib/api";
 import { longDate } from "@/lib/dates";
 import { translateError } from "@/lib/errors";
 import { unsavedMessage, useReservationCommands } from "@/lib/reservation-commands";
-import { matchesEditQuote } from "@/lib/reservation-editor";
+import { billMatchesStayDraft } from "@/lib/reservation-editor";
 import { submitForm } from "@/lib/reservation-form";
 import { toastError } from "@/lib/toast";
 import { useStayDraft } from "@/lib/use-stay-draft";
@@ -30,7 +30,7 @@ const roomConflictMessage = "Esta habitación ya está reservada para esas fecha
 
 export function StayEditor({ detail, onDirtyChange, onCancel, onSaved }: StayEditorProps) {
   const heading = useRef<HTMLHeadingElement>(null);
-  const [step, setStep] = useState<"dates" | "quote">("dates");
+  const [step, setStep] = useState<"dates" | "review">("dates");
   const { send, saving, canReplay } = useReservationCommands(detail.id);
   const needsRecovery = canReplay([], retryKey);
   const {
@@ -56,14 +56,14 @@ export function StayEditor({ detail, onDirtyChange, onCancel, onSaved }: StayEdi
   const draftLocked = needsRecovery || reservationChanged;
   const disabled = busy || draftLocked;
   const bill = summary.billing;
-  const quoted = bill && matchesEditQuote(bill, detail, drafts, stay);
-  const canReview = !draftLocked && submission.allowed && quoted;
+  const billMatchesDraft = bill && billMatchesStayDraft(bill, detail, drafts, stay);
+  const canReview = !draftLocked && submission.allowed && billMatchesDraft;
 
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
   useEffect(() => heading.current?.focus(), [step]);
 
   async function saveChanges() {
-    if (saving || !canReview || step !== "quote") return;
+    if (saving || !canReview || step !== "review") return;
     const result = await send(submission.command.actions, retryKey);
     if (result.status === "saved") {
       toast.success("Cambios de estadía guardados");
@@ -86,8 +86,8 @@ export function StayEditor({ detail, onDirtyChange, onCancel, onSaved }: StayEdi
       onSubmit={(event) =>
         void submitForm(event, async () => {
           if (!canReview || busy) return;
-          if (step === "dates") setStep("quote");
-          if (step === "quote") await form.handleSubmit();
+          if (step === "dates") setStep("review");
+          if (step === "review") await form.handleSubmit();
         })
       }
     >
@@ -133,14 +133,14 @@ export function StayEditor({ detail, onDirtyChange, onCancel, onSaved }: StayEdi
             </FieldDescription>
           </FieldSet>
         )}
-        {step === "quote" && !disabled && bill && !quoted && (
+        {step === "review" && !disabled && bill && !billMatchesDraft && (
           <FieldError>
             La reserva cambió. Vuelve a cargar la página para cotizar de nuevo.
           </FieldError>
         )}
-        {step === "quote" && !reservationChanged && bill && quoted && (
+        {step === "review" && !reservationChanged && bill && billMatchesDraft && (
           <section aria-label="Cotización" className="flex flex-col gap-3 sm:gap-4">
-            <ReservationEditQuote bill={bill} previousStay={detail} currency={detail.currency} />
+            <ReservationEditBill bill={bill} previousStay={detail} currency={detail.currency} />
           </section>
         )}
         {!draftLocked && (
@@ -201,7 +201,7 @@ export function StayEditor({ detail, onDirtyChange, onCancel, onSaved }: StayEdi
           disabled={loading || !canReview}
         >
           {loading && <Spinner aria-hidden data-icon="inline-start" />}
-          {step === "quote" ? "Confirmar cambios" : "Ver cotización"}
+          {step === "review" ? "Confirmar cambios" : "Ver cotización"}
         </Button>
       </DialogFooter>
     </form>

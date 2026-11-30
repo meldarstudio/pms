@@ -57,11 +57,11 @@ function planPrices(ordinaryCents: number): Record<RatePlanCode, number> {
 
 export function peakOccupied(dates: string[], stays: GridStay[], closures: GridClosure[]) {
   return new Map(
-    Array.from(peakOccupancy(dates, stays, closures), ([typeId, peak]) => [typeId, peak.count]),
+    Array.from(peakRoomLoad(dates, stays, closures), ([typeId, peak]) => [typeId, peak.count]),
   );
 }
 
-export function peakOccupancy(dates: string[], stays: GridStay[], closures: GridClosure[]) {
+export function peakRoomLoad(dates: string[], stays: GridStay[], closures: GridClosure[]) {
   const active = stays.filter((stay) => holdsInventory(stay.status));
   const peaks = new Map<string, { count: number; date: string }>();
   const typeIds = new Set([

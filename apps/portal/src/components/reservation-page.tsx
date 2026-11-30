@@ -52,6 +52,7 @@ function ReservationPageContent({ id, back, onBack }: PageProps) {
     target: ReservationEditorTarget;
     detail: ReservationDetail;
   } | null>(null);
+  const editingStay = editor?.target.kind === "stay" || editor?.target.kind === "rooms";
   const onDirtyChange = useCallback((value: boolean) => {
     dirty.current = value;
   }, []);
@@ -132,7 +133,7 @@ function ReservationPageContent({ id, back, onBack }: PageProps) {
       {editor && (
         <ReservationPageEditor
           target={editor.target}
-          detail={editor.detail}
+          detail={editingStay ? (query.data ?? editor.detail) : editor.detail}
           onClose={closeEditor}
           onDirtyChange={onDirtyChange}
         />

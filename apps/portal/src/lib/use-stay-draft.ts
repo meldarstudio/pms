@@ -1,16 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSelector } from "@tanstack/react-form";
-import { useQuery } from "@tanstack/react-query";
-import {
-  previewWorkflow,
-  type ReservationDetail,
-  type WorkflowAction,
-  type WorkflowCommand,
-} from "./api.ts";
+import type { ReservationDetail, WorkflowAction, WorkflowCommand } from "./api.ts";
 import { serverFieldErrors } from "./api-error.ts";
 import { setServerErrors } from "./form-errors.ts";
 import { useRoomTypes } from "./queries.ts";
-import { reservationPreviewKey } from "./reservation-commands.ts";
+import { useReservationEditPreview } from "./reservation-commands.ts";
 import {
   billingPreviewKey,
   changeCheckIn,
@@ -94,25 +88,22 @@ export function useStayDraft({
   const editCommand = useDraftCommand(JSON.stringify(changes));
   const validationCommand = useDraftCommand(JSON.stringify(previewActions));
   const [previewCommand, setPreviewCommand] = useState(validationCommand);
-  const requestPricingKey = billingPreviewKey(detail, previewCommand.actions);
   useEffect(() => {
     const timer = setTimeout(() => setPreviewCommand(validationCommand), 300);
     return () => clearTimeout(timer);
   }, [validationCommand]);
-  const editPreview = useQuery({
-    queryKey: reservationPreviewKey(detail.id, "edit", previewCommand, requestPricingKey),
-    queryFn: () => previewWorkflow(detail.id, previewCommand),
-    enabled:
-      previewEnabled &&
+  const previewCurrent = previewCommand === validationCommand;
+  const editPreview = useReservationEditPreview(
+    detail.id,
+    previewCommand,
+    billingPreviewKey(detail, previewCommand.actions),
+    previewEnabled &&
       !reservationChanged &&
       validationNeeded &&
       previewCommand.actions.length > 0 &&
-      previewCommand === validationCommand &&
+      previewCurrent &&
       countsValid,
-    retry: false,
-    refetchOnWindowFocus: false,
-  });
-  const previewCurrent = previewCommand === validationCommand;
+  );
   const previewLoaded =
     previewEnabled &&
     !reservationChanged &&

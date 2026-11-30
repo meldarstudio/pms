@@ -1,8 +1,8 @@
 import { useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import { toast } from "sonner";
-import { GuestCount } from "@/components/guest-count";
+import { RoomOccupancyFields, roomOccupancyLimits } from "@/components/room-occupancy-fields";
 import { Button } from "@/components/ui/button";
-import { FieldError, FieldGroup } from "@/components/ui/field";
+import { FieldError } from "@/components/ui/field";
 import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import type { ReservationDetail } from "@/lib/api";
@@ -35,12 +35,11 @@ export function RoomOccupancyForm({
   const { adults = room.adults, children = room.children } = draft?.counts ?? {};
   const types = useRoomTypes();
   const type = types.data?.find((item) => item.id === room.roomTypeId);
-  const maxAdults = Math.min(100, type?.maxAdults ?? 100);
-  const maxChildren = Math.min(100, type?.maxChildren ?? 100);
+  const limits = roomOccupancyLimits(type);
   const moved = Boolean(
     draft && (room.roomId !== draft.room.roomId || room.roomTypeId !== draft.room.roomTypeId),
   );
-  const overCapacity = adults > maxAdults || children > maxChildren;
+  const overCapacity = adults > limits.maxAdults || children > limits.maxChildren;
   const message = moved
     ? translateError("room assignment changed")
     : draft && overCapacity
@@ -97,24 +96,12 @@ export function RoomOccupancyForm({
         <div className="flex flex-col gap-4 px-4 py-4">
           <section className="flex flex-col gap-2.5">
             <h3 className="text-sm font-medium">Ocupación</h3>
-            <FieldGroup className="grid grid-cols-2 gap-3">
-              <GuestCount
-                label="Adultos"
-                value={adults}
-                min={1}
-                max={maxAdults}
-                disabled={saving || moved}
-                onChange={(value) => changeCount("adults", value)}
-              />
-              <GuestCount
-                label="Niños"
-                value={children}
-                min={0}
-                max={maxChildren}
-                disabled={saving || moved}
-                onChange={(value) => changeCount("children", value)}
-              />
-            </FieldGroup>
+            <RoomOccupancyFields
+              counts={{ adults, children }}
+              limits={limits}
+              disabled={saving || moved}
+              onChange={changeCount}
+            />
           </section>
           <Separator />
           {prices}

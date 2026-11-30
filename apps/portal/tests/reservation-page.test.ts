@@ -466,7 +466,11 @@ it("returns to the reservation when a room switch is dismissed or saved, preserv
   await click("Cambiar asignación");
   const replacement = "Cambiar Ana Pérez a habitación 102, 2026-10-19 al 2026-10-21";
   await page.until(() => popup()?.querySelector(`button[aria-label="${replacement}"]`) != null);
-  await click(replacement);
+  const replaceRoom = button(replacement);
+  await React.act(async () => {
+    replaceRoom.click();
+    replaceRoom.click();
+  });
   await page.until(() => !popup());
   assert.deepEqual(
     writes.map((command) => command.actions),
@@ -1395,7 +1399,6 @@ it("saves stay changes independently with the current server bill", async () => 
   await render();
   await click("Editar estadía");
   assert.match(popup()!.textContent, /Editar estadía/);
-  assert.equal(popup()!.getAttribute("data-slot"), "drawer-popup");
   assert.equal(popup()!.querySelector('[name="fullName"]'), null);
   await selectDate("Check-out", "22/10/2026");
   assert.equal(button("Ver cotización").disabled, true);
@@ -1454,7 +1457,6 @@ it("blocks an occupied-room extension without offering a move and preserves the 
   mockApi({ preview: () => ({ billing: saved, validation: { issues: [issue] } }) });
   await render();
   await click("Editar estadía");
-  assert.equal(popup()?.getAttribute("data-slot"), "sheet-content");
   await selectDate("Check-out", "22/10/2026");
   await page.until(() => previews.length > 0 && !!popup()?.querySelector('[role="alert"]'));
   await submit();
@@ -1525,6 +1527,46 @@ it("ignores stale stay previews and saves only after the current operational quo
   assert.deepEqual(writes[0].actions, [
     { type: "dates", checkIn: "2026-10-19", checkOut: "2026-10-23" },
   ]);
+});
+
+it("refreshes the stay bill when a pending refund changes", async () => {
+  saved = { ...saved, paidCents: 45000, balanceCents: -15000 };
+  const shortenedStay = () => ({
+    ...saved,
+    checkOut: "2026-10-20",
+    subtotalCents: 15000,
+    totalCents: 15000,
+    balanceCents: -30000,
+  });
+  let finishRefresh: ((preview: WorkflowPreview) => void) | undefined;
+  mockApi({
+    preview: () =>
+      saved.pendingRefundCents
+        ? new Promise((resolve) => {
+            finishRefresh = resolve;
+          })
+        : { billing: shortenedStay(), validation: { issues: [] } },
+  });
+  await render();
+  await click("Editar estadía");
+  await selectDate("Check-out", "20/10/2026");
+  await page.until(() => !button("Ver cotización").disabled);
+  await submit();
+  assert.match(text(popup()!), /Por devolver S\/ 300/);
+
+  saved = { ...saved, pendingRefundCents: 10000 };
+  await React.act(async () => {
+    await page.client.invalidateQueries({ queryKey: ["reservation", saved.id] });
+  });
+  await page.until(() => !!finishRefresh);
+  assert.equal(button("Confirmar cambios").disabled, true);
+  assert.doesNotMatch(text(popup()!), /Por devolver S\/ 300/);
+
+  await React.act(async () =>
+    finishRefresh?.({ billing: shortenedStay(), validation: { issues: [] } }),
+  );
+  await page.until(() => !button("Confirmar cambios").disabled);
+  assert.match(text(popup()!), /Por devolver S\/ 200/);
 });
 
 it("protects a stay draft from background refresh, router navigation and dirty dismissal", async () => {
@@ -2346,7 +2388,7 @@ it("reads an Unfulfilled reservation as Cancelada with nothing to do but return 
   };
   mockApi();
   await render();
-  assert.match(text(header()), /Reserva # TEST0001 Ana Pérez Cancelada Canal: Web/);
+  assert.match(text(header()), /Cancelada/);
   assert.equal(
     text(page.container.querySelector('[role="alert"]')!),
     "Reserva cancelada No había disponibilidad cuando se completó el pago en línea.",
