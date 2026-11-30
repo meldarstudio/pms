@@ -6,7 +6,7 @@
     AccordionPanel,
     AccordionTrigger,
   } from "@ui-sdk/svelte/accordion";
-  import { onMount, type Snippet } from "svelte";
+  import type { Snippet } from "svelte";
   import { occupancySummary } from "@/components/stay-search/stay-search";
   import { fill, formatDate, formatList, formatMoney } from "@/lib/reservation/format";
   import type { PlanOffer } from "@/lib/reservation/offers";
@@ -33,6 +33,7 @@
     phase,
     rates,
     selected,
+    interactive,
     onPlan,
   }: Pick<RoomsBookingProps, "lang" | "text" | "searchCopy" | "reviewHref"> & {
     chosen: { room: RoomView; request: RoomRequest }[];
@@ -40,6 +41,7 @@
     phase: Extract<Phase, { kind: "found" }>;
     rates: PlanOffer[];
     selected: PlanOffer;
+    interactive: boolean;
     onPlan: (plan: RatePlanCode) => void;
   } = $props();
 
@@ -63,11 +65,6 @@
     }),
   );
   let summaryContinueInView = $state(false);
-  let interactive = $state(false);
-
-  onMount(() => {
-    interactive = true;
-  });
 
   function watchSummaryContinue(node: HTMLElement) {
     const header = document.querySelector("navigation-menu")?.getBoundingClientRect().height ?? 0;
@@ -94,7 +91,7 @@
   <AccordionItem value={key} class="border-b border-stone-200">
     <AccordionHeader>
       <AccordionTrigger
-        class={`group w-full cursor-pointer text-left hover:text-accent-800 ${policyHeading}`}
+        class={`group w-full cursor-pointer text-left hover:text-accent-800 aria-disabled:cursor-default ${policyHeading}`}
       >
         {text[key]}
         <RoomIcon
@@ -245,7 +242,7 @@
       </div>
     </div>
   </aside>
-  <Accordion multiple class="border-t border-stone-200 lg:col-start-1">
+  <Accordion multiple disabled={!interactive} class="border-t border-stone-200 lg:col-start-1">
     {@render policy("rooms.policies.cancelTitle", cancel)}
     {@render policy("rooms.policies.checkInTitle", checkIn)}
     {@render policy("rooms.policies.breakfast", breakfast)}
