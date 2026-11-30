@@ -32,11 +32,28 @@ const tomorrowNightLink = (page: Page) =>
     name: /^(check tomorrow night|consulte la disponibilidad para mañana por la noche) \(.+\)$/,
   });
 
+async function pauseBookingScript(page: Page) {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  await page.route(/\/_astro\/RoomsBooking\.[^/]+\.js$/, async (route) => {
+    await promise;
+    await route.continue();
+  });
+  return resolve;
+}
+
 test("a room's dates button picks the stay on the rooms page and books a rate straight to review", async ({
   page,
 }) => {
   const stay = openStay();
-  await page.goto("/habitaciones/?room=king");
+  const king = room(page, "Suite Matrimonial");
+  const chooseDates = king.getByRole("button", { name: "Elegir fechas" });
+  const releaseBookingScript = await pauseBookingScript(page);
+  try {
+    await page.goto("/habitaciones/?room=king", { waitUntil: "commit" });
+    await expect(chooseDates).toBeDisabled();
+  } finally {
+    releaseBookingScript();
+  }
 
   await expect(tomorrowNightLink(page)).toHaveAttribute("href", /&room=king$/);
   await expect(page.getByRole("article")).toHaveCount(3);
@@ -48,8 +65,7 @@ test("a room's dates button picks the stay on the rooms page and books a rate st
   await expect(steps.getByRole("button")).toHaveCount(0);
   await expect(steps.getByRole("link")).toHaveCount(0);
   await expect(page.locator("#stay-check-in")).toBeVisible();
-  const king = room(page, "Suite Matrimonial");
-  await king.getByRole("button", { name: "Elegir fechas" }).click();
+  await chooseDates.click();
   await pickRangeDate(page, stay.checkIn);
   await pickRangeDate(page, stay.checkOut);
   await page.getByRole("button", { name: "Buscar" }).click();
@@ -185,13 +201,9 @@ test("the tomorrow link exposes a live search before JavaScript and a shared sta
 });
 
 test("the combined stay cancellation policy follows the selected rate", async ({ page }) => {
-  const bookingScript = Promise.withResolvers<void>();
-  await page.route(/\/_astro\/RoomsBooking\.[^/]+\.js$/, async (route) => {
-    await bookingScript.promise;
-    await route.continue();
-  });
   const trigger = page.getByRole("button", { name: "Cancelación", exact: true });
   const nonRefundable = page.getByRole("radio", { name: /No reembolsable/ });
+  const releaseBookingScript = await pauseBookingScript(page);
   try {
     await page.goto(
       roomsPath(openStay(), {
@@ -205,7 +217,7 @@ test("the combined stay cancellation policy follows the selected rate", async ({
     await expect(trigger).toBeDisabled();
     await expect(nonRefundable).toBeDisabled();
   } finally {
-    bookingScript.resolve();
+    releaseBookingScript();
   }
   await trigger.click();
   await expect(trigger).toHaveAttribute("aria-expanded", "true");

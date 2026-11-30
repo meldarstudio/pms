@@ -107,7 +107,8 @@
     | undefined;
   let loaded: { search: StaySearch; result: OfferSearchResult | null } | null =
     boot.phase.kind === "found" ? boot.phase : null;
-  let offerSearch: Latest<PmsClient> | null = null;
+  let offerSearch = $state.raw<Latest<PmsClient> | null>(null);
+  const interactive = $derived(offerSearch !== null);
   let pendingFocus: PendingFocus = null;
   let pendingPosition = false;
   let problemPanel = $state<HTMLDivElement>();
@@ -397,6 +398,7 @@
         {#if phase.retry}
           <button
             type="button"
+            disabled={!interactive}
             class={`mt-6 ${primary}`}
             onclick={() => search(address)}
           >
@@ -431,6 +433,7 @@
   {phase}
   draft={address}
   {offersFor}
+  {interactive}
   onChooseDates={chooseDates}
   onOpenRoom={openRoom}
   onContinue={continueRoom}

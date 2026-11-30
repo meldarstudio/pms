@@ -6,7 +6,7 @@
     AccordionPanel,
     AccordionTrigger,
   } from "@ui-sdk/svelte/accordion";
-  import { onMount, type Snippet } from "svelte";
+  import type { Snippet } from "svelte";
   import { occupancySummary } from "@/components/stay-search/stay-search";
   import { fill, formatDate, formatList, formatMoney } from "@/lib/reservation/format";
   import type { PlanOffer } from "@/lib/reservation/offers";
@@ -33,6 +33,7 @@
     phase,
     rates,
     selected,
+    interactive,
     onPlan,
   }: Pick<RoomsBookingProps, "lang" | "text" | "searchCopy" | "reviewHref"> & {
     chosen: { room: RoomView; request: RoomRequest }[];
@@ -40,6 +41,7 @@
     phase: Extract<Phase, { kind: "found" }>;
     rates: PlanOffer[];
     selected: PlanOffer;
+    interactive: boolean;
     onPlan: (plan: RatePlanCode) => void;
   } = $props();
 
@@ -63,12 +65,7 @@
       plan: say(`reservation.plan.${selected.ratePlan}`),
     }),
   );
-  let interactive = $state(false);
   let summaryContinueInView = $state(false);
-
-  onMount(() => {
-    interactive = true;
-  });
 
   function watchSummaryContinue(node: HTMLElement) {
     const header = document.querySelector("navigation-menu")?.getBoundingClientRect().height ?? 0;

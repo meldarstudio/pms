@@ -40,6 +40,7 @@
     phase,
     draft,
     offersFor,
+    interactive,
     onChooseDates,
     onOpenRoom,
     onContinue,
@@ -50,6 +51,7 @@
     phase: Phase;
     draft: StaySearch;
     offersFor: OffersFor;
+    interactive: boolean;
     onChooseDates: () => void;
     onOpenRoom: (room: RoomId) => void;
     onContinue: () => void;
@@ -152,7 +154,7 @@
         {text}
         singleRoom={!several}
         current={onRates ? "rate" : "room"}
-        {onChangeRoom}
+        onChangeRoom={interactive ? onChangeRoom : undefined}
       />
       {#if onRates && phase.kind === "found" && selected}
         <RoomRateStep
@@ -165,6 +167,7 @@
           {phase}
           {rates}
           {selected}
+          {interactive}
           {onPlan}
         />
       {:else}
@@ -204,12 +207,12 @@
             </div>
             <div class="flex flex-wrap gap-3">
               {#if at > 0}
-                <button type="button" class={secondary} onclick={onPrevious}>
+                <button type="button" disabled={!interactive} class={secondary} onclick={onPrevious}>
                   {fill(text["reservation.room.previous"], { n: at })}
                 </button>
               {/if}
               {#if canContinue}
-                <button type="button" class={primary} onclick={onContinue}>
+                <button type="button" disabled={!interactive} class={primary} onclick={onContinue}>
                   {last ? text["reservation.rate.see"] : text["reservation.room.next"]}
                 </button>
               {/if}
@@ -231,7 +234,12 @@
               >
                 <div class="text-right">
                   {#if phase.kind === "idle"}
-                    <button type="button" class={`w-full ${secondary}`} onclick={onChooseDates}>
+                    <button
+                      type="button"
+                      disabled={!interactive}
+                      class={`w-full ${secondary}`}
+                      onclick={onChooseDates}
+                    >
                       <RoomIcon name="calendar" class="size-5 shrink-0" />
                       {text["reservation.room.chooseDates"]}
                     </button>
@@ -273,6 +281,7 @@
                         <button
                           id={`room-rates-${item.id}`}
                           type="button"
+                          disabled={!interactive}
                           class={`mt-4 w-full ${primary}`}
                           aria-pressed={marked}
                           onclick={() => onOpenRoom(item.id)}
