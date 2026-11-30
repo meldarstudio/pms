@@ -33,6 +33,7 @@
     phase,
     rates,
     selected,
+    interactive,
     onPlan,
   }: Pick<RoomsBookingProps, "lang" | "text" | "searchCopy" | "reviewHref"> & {
     chosen: { room: RoomView; request: RoomRequest }[];
@@ -40,6 +41,7 @@
     phase: Extract<Phase, { kind: "found" }>;
     rates: PlanOffer[];
     selected: PlanOffer;
+    interactive: boolean;
     onPlan: (plan: RatePlanCode) => void;
   } = $props();
 
@@ -90,7 +92,7 @@
   <AccordionItem value={key} class="border-b border-stone-200">
     <AccordionHeader>
       <AccordionTrigger
-        class={`group w-full cursor-pointer text-left hover:text-accent-800 ${policyHeading}`}
+        class={`group w-full cursor-pointer text-left hover:text-accent-800 aria-disabled:cursor-default ${policyHeading}`}
       >
         {text[key]}
         <RoomIcon
@@ -131,12 +133,12 @@
     >
       {say("reservation.rate.choose")}
     </h2>
-    <fieldset class="mt-6 flex flex-col gap-3">
+    <fieldset disabled={!interactive} class="mt-6 flex flex-col gap-3">
       <legend class="sr-only">{say("reservation.rate.choose")}</legend>
       {#each rates as offer (offer.ratePlan)}
         {@const checked = selected.ratePlan === offer.ratePlan}
         <label
-          class={`grid cursor-pointer grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 border p-4 md:p-5 ${checked ? "border-accent-700 bg-accent-50" : "border-stone-300 bg-white"}`}
+          class={`grid cursor-pointer grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 border p-4 has-disabled:cursor-default md:p-5 ${checked ? "border-accent-700 bg-accent-50" : "border-stone-300 bg-white"}`}
         >
           <input
             type="radio"
@@ -225,7 +227,7 @@
       </div>
     </div>
   </aside>
-  <Accordion multiple class="border-t border-stone-200 lg:col-start-1">
+  <Accordion multiple disabled={!interactive} class="border-t border-stone-200 lg:col-start-1">
     {@render policy("rooms.policies.cancelTitle", cancel)}
     {@render policy("rooms.policies.checkInTitle", checkIn)}
     {@render policy("rooms.policies.breakfast", breakfast)}
