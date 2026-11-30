@@ -185,16 +185,28 @@ test("the tomorrow link exposes a live search before JavaScript and a shared sta
 });
 
 test("the combined stay cancellation policy follows the selected rate", async ({ page }) => {
-  await page.goto(
-    roomsPath(openStay(), {
-      adults: "2,1",
-      children: "0,0",
-      types: "king,double",
-      plan: "flexible",
-    }),
-  );
-  await expect(page.locator("#stay-check-in")).toBeVisible();
+  const bookingScript = Promise.withResolvers<void>();
+  await page.route(/\/_astro\/RoomsBooking\.[^/]+\.js$/, async (route) => {
+    await bookingScript.promise;
+    await route.continue();
+  });
   const trigger = page.getByRole("button", { name: "Cancelación", exact: true });
+  const nonRefundable = page.getByRole("radio", { name: /No reembolsable/ });
+  try {
+    await page.goto(
+      roomsPath(openStay(), {
+        adults: "2,1",
+        children: "0,0",
+        types: "king,double",
+        plan: "flexible",
+      }),
+      { waitUntil: "commit" },
+    );
+    await expect(trigger).toBeDisabled();
+    await expect(nonRefundable).toBeDisabled();
+  } finally {
+    bookingScript.resolve();
+  }
   await trigger.click();
   await expect(trigger).toHaveAttribute("aria-expanded", "true");
   const cancellation = page.getByRole("region", { name: "Cancelación", exact: true });
@@ -202,7 +214,7 @@ test("the combined stay cancellation policy follows the selected rate", async ({
   await expect(cancellation).toContainText("Tarifa Flexible");
   await expect(cancellation).toContainText("se cobra la primera noche de cada habitación");
   await expect(cancellation).not.toContainText("Tarifa No reembolsable");
-  await page.getByRole("radio", { name: /No reembolsable/ }).check();
+  await nonRefundable.check();
   await expect(cancellation).toContainText("el importe total de la estadía se abona al reservar");
   await expect(cancellation).toContainText(
     "no se devuelve lo pagado, salvo que el hotel no pueda prestar el servicio",
