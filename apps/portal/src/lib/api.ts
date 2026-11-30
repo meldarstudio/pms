@@ -600,8 +600,7 @@ export async function assignRoom(target: ReservationStay, roomId: string) {
         room: {
           roomTypeId: line.roomTypeId,
           roomId,
-          adults: line.adults,
-          children: line.children,
+          ...(target.roomId === null && { adults: line.adults, children: line.children }),
         },
         expectedRoomId: target.roomId,
       },
@@ -692,6 +691,7 @@ export type WorkflowIssue = {
   code: string;
   roomIndex: number;
   field: "roomId" | "roomTypeId" | "occupancy";
+  date?: string;
 };
 export type WorkflowPreview = {
   billing: WorkflowBilling;

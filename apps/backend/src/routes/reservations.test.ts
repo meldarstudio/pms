@@ -12,7 +12,7 @@ import {
 type Detail = ReturnType<typeof presentReservation>;
 type Preview = {
   billing: Detail;
-  validation: { issues: { code: string; roomIndex: number; field: string }[] };
+  validation: { issues: { code: string; roomIndex: number; field: string; date?: string }[] };
 };
 
 let db: TestDb;
@@ -572,8 +572,12 @@ describe("cancellation charges and waivers", () => {
     const other = await stay("2026-10-12", "2026-10-13", 10000);
     await command(other, [roomEdit(other)]);
     const restore: WorkflowAction = { type: "set-status", status: "confirmed" };
-    expect((await previewCommand(cancelled, [restore])).validation.issues).toEqual([
-      { code: "room is already assigned for those dates", roomIndex: 0, field: "roomId" },
+    expect((await previewCommand(cancelled, [restore])).validation.issues).toMatchObject([
+      {
+        code: "room is already assigned for those dates",
+        roomIndex: 0,
+        field: "roomId",
+      },
     ]);
     expect(await command(cancelled, [restore], 409)).toEqual({
       error: "room is already assigned for those dates",
@@ -704,8 +708,12 @@ describe("no-show outcomes", () => {
     await command(other, [roomEdit(other)]);
 
     const restore: WorkflowAction = { type: "set-status", status: "confirmed" };
-    expect((await previewCommand(missed, [restore])).validation.issues).toEqual([
-      { code: "room is already assigned for those dates", roomIndex: 0, field: "roomId" },
+    expect((await previewCommand(missed, [restore])).validation.issues).toMatchObject([
+      {
+        code: "room is already assigned for those dates",
+        roomIndex: 0,
+        field: "roomId",
+      },
     ]);
     expect(await command(missed, [restore], 409)).toEqual({
       error: "room is already assigned for those dates",
@@ -1309,6 +1317,61 @@ describe("concurrent reservation commands", () => {
     ).toBe("room-103");
   });
 
+  it("keeps concurrently edited occupancy and saved prices when a same-type room switch retries", async () => {
+    const d = await create();
+    const assigned = await command(d, [roomEdit(d)]);
+    const line = assigned.rooms[0];
+    const paused = pauseNextCommit();
+    const pending = command(assigned, [
+      {
+        type: "edit-room",
+        lineId: line.id,
+        expectedRoomId: "room-101",
+        room: { roomTypeId: line.roomTypeId, roomId: "room-102" },
+      },
+    ]);
+    await paused.ready;
+    try {
+      await command(assigned, [
+        {
+          type: "edit-room",
+          lineId: line.id,
+          expectedRoomId: "room-101",
+          room: { roomTypeId: line.roomTypeId, roomId: "room-101", adults: 2 },
+        },
+      ]);
+    } finally {
+      paused.resume();
+    }
+    expect((await pending).rooms[0]).toMatchObject({
+      roomId: "room-102",
+      adults: 2,
+      nights: line.nights,
+    });
+  });
+
+  it("rejects an occupancy edit that would undo a concurrent room type change", async () => {
+    seedRoomType(db.sqlite, { id: "other", name: "Twin", maxAdults: 3, baseRateCents: 20000 });
+    seedRooms(db.sqlite, "other", { "201": "201" });
+    const d = await create();
+    const paused = pauseNextCommit();
+    const pending = request(`/reservations/${d.id}/commands`, "POST", {
+      requestId: crypto.randomUUID(),
+      actions: [{ ...roomEdit(d, 0, { roomId: null, adults: 2 }), expectedRoomTypeId: "type" }],
+    });
+    await paused.ready;
+    try {
+      await command(d, [roomEdit(d, 0, { roomTypeId: "other", roomId: null })]);
+    } finally {
+      paused.resume();
+    }
+    expect((await pending).status).toBe(409);
+    expect(await (await request(`/reservations/${d.id}`)).json()).toMatchObject({
+      totalCents: 60000,
+      rooms: [{ roomTypeId: "other", roomId: null, adults: 1 }],
+    });
+  });
+
   it("keeps both distinct payments when a stale command retries", async () => {
     const d = await create();
     const paused = pauseNextCommit();
@@ -1485,7 +1548,7 @@ describe("reservation workflow", () => {
     const first = await create(1, { checkIn: "2026-10-10", checkOut: "2026-10-13" });
     const next = await create(1, { checkIn: "2026-10-13", checkOut: "2026-10-15" });
     await command(first, [roomEdit(first)]);
-    await command(next, [roomEdit(next)]);
+    const assignedNext = await command(next, [roomEdit(next)]);
     const actions: WorkflowAction[] = [
       { type: "dates", checkIn: first.checkIn, checkOut: "2026-10-14" },
     ];
@@ -1494,7 +1557,12 @@ describe("reservation workflow", () => {
       billing: { subtotalCents: 40000, totalCents: 40000, checkOut: "2026-10-14" },
       validation: {
         issues: [
-          { code: "room is already assigned for those dates", roomIndex: 0, field: "roomId" },
+          {
+            code: "room is already assigned for those dates",
+            roomIndex: 0,
+            field: "roomId",
+            date: "2026-10-13",
+          },
         ],
       },
     });
@@ -1502,6 +1570,8 @@ describe("reservation workflow", () => {
     const saved = (await (await request(`/reservations/${first.id}`)).json()) as Detail;
     expect(saved.checkOut).toBe("2026-10-13");
     expect(saved.totalCents).toBe(30000);
+    expect(saved.rooms[0].roomId).toBe("room-101");
+    expect(await (await request(`/reservations/${next.id}`)).json()).toEqual(assignedNext);
     const corrected = [...actions, roomEdit(saved, 0, { roomId: "room-102" })];
     expect(await previewCommand(first, corrected)).toMatchObject({
       billing: { totalCents: 40000 },
@@ -1551,7 +1621,7 @@ describe("reservation dates and lifecycle", () => {
       billing: { totalCents: 120000 },
       validation: {
         issues: expect.arrayContaining([
-          { code: "no availability", field: "roomTypeId", roomIndex: 3 },
+          { code: "no availability", field: "roomTypeId", roomIndex: 3, date: "2026-10-10" },
         ]),
       },
     });

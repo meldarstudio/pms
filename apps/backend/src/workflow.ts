@@ -22,7 +22,7 @@ import {
   roomTypes,
 } from "./db/schema";
 import { HttpError, rethrowConflict } from "./http";
-import { peakOccupied, type GridClosure, type GridStay } from "./lib/inventory-grid";
+import { peakRoomLoad, type GridClosure, type GridStay } from "./lib/inventory-grid";
 import { holdsInventory, inventoryStatuses } from "./lib/statuses";
 import { ratePlans, termColumns } from "./lib/rate-plans";
 import { acceptPhone, requireStay } from "./rules";
@@ -40,7 +40,7 @@ import {
 
 type RoomType = typeof roomTypes.$inferSelect;
 type Room = typeof rooms.$inferSelect;
-type OccupiedRoom = Pick<Stay, "id" | "roomId"> & GridStay;
+type AssignedStay = Pick<Stay, "id" | "roomId"> & GridStay;
 import { plan, priceRooms, stayLine } from "./workflow-plan";
 
 export type CommandContext = {
@@ -52,6 +52,7 @@ export type WorkflowIssue = {
   code: string;
   roomIndex: number;
   field: "roomId" | "roomTypeId" | "occupancy";
+  date?: string;
 };
 export function lineWrites(db: Db, line: Stay, existing: boolean) {
   const { nights, ...row } = line;
@@ -114,12 +115,13 @@ export async function previewCommand(
       .innerJoin(reservations, eq(reservations.id, reservationRooms.reservationId))
       .where(
         and(
-          ne(reservations.id, state.reservation.id),
+          ne(reservations.id, id),
           inArray(reservations.status, inventoryStatuses),
           lt(reservations.checkIn, checkOut),
           gt(reservations.checkOut, checkIn),
         ),
-      ),
+      )
+      .orderBy(reservations.checkIn),
     db
       .select({
         roomId: roomClosures.roomId,
@@ -129,7 +131,8 @@ export async function previewCommand(
       })
       .from(roomClosures)
       .innerJoin(rooms, eq(rooms.id, roomClosures.roomId))
-      .where(and(lt(roomClosures.starts, checkOut), gt(roomClosures.ends, checkIn))),
+      .where(and(lt(roomClosures.starts, checkOut), gt(roomClosures.ends, checkIn)))
+      .orderBy(roomClosures.starts),
   ]);
   const issues = [
     ...roomIssues(changedRooms(state.lines, roomBaseline(original, state)), types, physical),
@@ -454,12 +457,12 @@ function roomIssues(
 function availabilityIssues(
   state: State,
   physical: Room[],
-  otherLines: OccupiedRoom[],
+  otherLines: AssignedStay[],
   closures: GridClosure[],
 ) {
   const issues: WorkflowIssue[] = [];
   const { checkIn, checkOut, status } = state.reservation;
-  const lines: OccupiedRoom[] = [
+  const lines: AssignedStay[] = [
     ...otherLines,
     ...state.lines.map(({ id, roomTypeId, roomId }) => ({
       id,
@@ -470,26 +473,37 @@ function availabilityIssues(
       checkOut,
     })),
   ];
-  const peaks = peakOccupied(requireStay(checkIn, checkOut), lines, closures);
-  const overlap = (a: string, b: string, c: string, d: string) => a < d && b > c;
+  const peaks = peakRoomLoad(requireStay(checkIn, checkOut), lines, closures);
+  const overlaps = (a: string, b: string, c: string, d: string) => a < d && b > c;
   for (const [roomIndex, line] of state.lines.entries()) {
     const capacity = physical.filter((r) => r.roomTypeId === line.roomTypeId).length;
-    if ((peaks.get(line.roomTypeId) ?? 0) > capacity)
-      issues.push({ code: "no availability", roomIndex, field: "roomTypeId" });
+    const peak = peaks.get(line.roomTypeId);
+    if (peak && peak.count > capacity)
+      issues.push({ code: "no availability", roomIndex, field: "roomTypeId", date: peak.date });
     if (!line.roomId) continue;
-    if (
-      lines.some(
-        (l) =>
-          l.id !== line.id &&
-          l.roomId === line.roomId &&
-          overlap(checkIn, checkOut, l.checkIn, l.checkOut),
-      )
-    )
-      issues.push({ code: "room is already assigned for those dates", roomIndex, field: "roomId" });
-    if (
-      closures.some((c) => c.roomId === line.roomId && overlap(checkIn, checkOut, c.starts, c.ends))
-    )
-      issues.push({ code: "room is closed for those dates", roomIndex, field: "roomId" });
+    const assigned = lines.find(
+      (l) =>
+        l.id !== line.id &&
+        l.roomId === line.roomId &&
+        overlaps(checkIn, checkOut, l.checkIn, l.checkOut),
+    );
+    if (assigned)
+      issues.push({
+        code: "room is already assigned for those dates",
+        roomIndex,
+        field: "roomId",
+        date: assigned.checkIn > checkIn ? assigned.checkIn : checkIn,
+      });
+    const closed = closures.find(
+      (c) => c.roomId === line.roomId && overlaps(checkIn, checkOut, c.starts, c.ends),
+    );
+    if (closed)
+      issues.push({
+        code: "room is closed for those dates",
+        roomIndex,
+        field: "roomId",
+        date: closed.starts > checkIn ? closed.starts : checkIn,
+      });
   }
   return issues;
 }

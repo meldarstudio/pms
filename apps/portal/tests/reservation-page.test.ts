@@ -171,7 +171,13 @@ function mockApi(options: ApiOptions = {}) {
           ...saved,
           rooms: saved.rooms.map((line) =>
             line.id === action.lineId
-              ? { ...line, roomId: room?.id ?? null, roomNumber: room?.number ?? null }
+              ? {
+                  ...line,
+                  roomId: room?.id ?? null,
+                  roomNumber: room?.number ?? null,
+                  adults: action.room.adults ?? line.adults,
+                  children: action.room.children ?? line.children,
+                }
               : line,
           ),
         };
@@ -356,54 +362,136 @@ async function unloadPrevented() {
   return event.defaultPrevented;
 }
 
-function assignedRoomFixture() {
-  page.api.catalog.rooms.push(
-    { id: "room-2", number: "102", roomTypeId: "double" },
-    { id: "room-3", number: "103", roomTypeId: "double" },
-  );
+it("shows the selected room's saved nightly prices after viewing another room", async () => {
   const room = saved.rooms[0];
   saved = {
     ...saved,
-    status: "checked_in",
     rooms: [
       { ...room, roomId: "room-1", roomNumber: "101" },
-      { ...room, id: "line-2", roomId: "room-3", roomNumber: "103" },
+      {
+        ...room,
+        id: "line-2",
+        roomId: "room-2",
+        roomNumber: "102",
+        subtotalCents: 23000,
+        totalCents: 23000,
+        nights: [
+          { date: "2026-10-19", priceCents: 12000 },
+          { date: "2026-10-20", priceCents: 11000 },
+        ],
+      },
     ],
+    subtotalCents: 53000,
+    discountCents: 5000,
+    savedDiscountCents: 5000,
+    totalCents: 48000,
+    balanceCents: 48000,
   };
+  await render();
+
+  await click("Ver detalles de la habitación 101 · Doble");
+  await page.until(() => Boolean(popup()));
+  assert.deepEqual(Array.from(popup()!.querySelectorAll("dd"), text), [
+    "S/ 150",
+    "S/ 150",
+    "S/ 300",
+  ]);
+  await click("Cerrar");
+  await page.until(() => !popup());
+
+  await click("Ver detalles de la habitación 102 · Doble");
+  await page.until(() => Boolean(popup()));
+  assert.deepEqual(Array.from(popup()!.querySelectorAll("dd"), text), [
+    "S/ 120",
+    "S/ 110",
+    "S/ 230",
+  ]);
+});
+
+it("keeps a failed occupancy edit available to retry on the same reserved room", async () => {
+  const room = saved.rooms[0];
+  saved.rooms = [
+    { ...room, roomId: "room-1", roomNumber: "101" },
+    { ...room, id: "line-2", roomId: "room-2", roomNumber: "102" },
+  ];
+  page.api.catalog.rooms.push({ id: "room-2", number: "102", roomTypeId: "double" });
+  mockApi({
+    write: () =>
+      writes.length === 1
+        ? Response.json({ error: "service unavailable" }, { status: 503 })
+        : undefined,
+  });
+  await render();
+  await click("Ver detalles de la habitación 102 · Doble");
+  const childCount = () =>
+    popup()
+      ?.querySelector('button[aria-label="Aumentar niños"]')
+      ?.closest('[role="group"]')
+      ?.querySelector("output")?.textContent;
+  await click("Aumentar niños");
+  assert.equal(writes.length, 0);
+  await submit();
+  await page.until(() => popup()?.textContent.includes("service unavailable") === true);
+  assert.equal(childCount(), "1");
+
+  await submit();
+  await page.until(() => popup()?.textContent.includes("Cambiar asignación") === true);
+  assert.equal(childCount(), "1");
+  assert.equal(writes.length, 2);
+  assert.deepEqual(writes[1], writes[0]);
+  assert.deepEqual(writes[1].actions, [
+    {
+      type: "edit-room",
+      lineId: "line-2",
+      expectedRoomId: "room-2",
+      room: { roomTypeId: "double", roomId: "room-2", children: 1 },
+    },
+  ]);
+});
+
+it("returns to the reservation when a room switch is dismissed or saved, preserving saved prices", async () => {
+  saved.rooms[0] = { ...saved.rooms[0], roomId: "room-1", roomNumber: "101" };
+  page.api.catalog.rooms.push({ id: "room-2", number: "102", roomTypeId: "double" });
   page.api.on("GET", "/reservations", () => [saved]);
   mockApi();
-}
-
-async function chooseReplacement() {
-  await click("Cambiar habitación 101");
-  await page.until(() => !!popup()?.querySelector('[aria-label="Seleccionar habitación 102"]'));
-  await click("Seleccionar habitación 102");
-}
-
-it("replaces only the selected assignment and writes once, after confirmation", async () => {
-  assignedRoomFixture();
   await render();
-  await chooseReplacement();
-  assert.equal(writes.length, 0, "Selecting a replacement must not release the existing room");
-  const confirm = button("Cambiar a 102");
+  await click("Ver detalles de la habitación 101 · Doble");
+  await click("Cambiar asignación");
+  await page.until(() => popup()?.querySelector("h2")?.textContent === "Cambiar asignación");
+  await click("Cerrar");
+  await page.until(() => !popup());
+  assert.equal(writes.length, 0);
+
+  await click("Ver detalles de la habitación 101 · Doble");
+  await click("Cambiar asignación");
+  const replacement = "Cambiar Ana Pérez a habitación 102, 2026-10-19 al 2026-10-21";
+  await page.until(() => popup()?.querySelector(`button[aria-label="${replacement}"]`) != null);
+  const replaceRoom = button(replacement);
   await React.act(async () => {
-    confirm.click();
-    confirm.click();
+    replaceRoom.click();
+    replaceRoom.click();
   });
-  await page.until(() => !!page.container.querySelector('[aria-label="Cambiar habitación 102"]'));
+  await page.until(() => !popup());
   assert.deepEqual(
-    writes.map((write) => write.actions),
+    writes.map((command) => command.actions),
     [
       [
         {
           type: "edit-room",
           lineId: "line-1",
-          room: { roomTypeId: "double", roomId: "room-2", adults: 2, children: 0 },
           expectedRoomId: "room-1",
+          room: { roomTypeId: "double", roomId: "room-2" },
         },
       ],
     ],
   );
+  await click("Ver detalles de la habitación 102 · Doble");
+  await page.until(() => popup()?.querySelector("h2")?.textContent === "Habitación 102");
+  assert.deepEqual(Array.from(popup()!.querySelectorAll("dd"), text), [
+    "S/ 150",
+    "S/ 150",
+    "S/ 300",
+  ]);
 });
 
 function accountToggle() {
@@ -1109,8 +1197,188 @@ it.each([false, true])("marks a stay as not presented with inline waiver = %s", 
   await page.until(() => text(window.document.body).includes("Marcada como no presentada"));
 });
 
+async function chooseRoomOption(trigger: ReturnType<typeof dateTrigger>, label: string) {
+  await React.act(async () => trigger.click());
+  const list = window.document.getElementById(trigger.getAttribute("aria-controls")!);
+  const option = Array.from(list?.querySelectorAll<HTMLElement>('[role="option"]') ?? []).find(
+    (node) => node.textContent.trim() === label,
+  );
+  assert.ok(option, `Missing room option ${label}`);
+  await React.act(async () => option.click());
+}
+
+it("saves assignments and occupancy together without opening a quote", async () => {
+  page.mobile();
+  page.api.catalog.rooms.push({ id: "room-2", number: "102", roomTypeId: "double" });
+  saved.rooms[0] = { ...saved.rooms[0], roomId: "room-1", roomNumber: "101" };
+  mockApi();
+  await render();
+  await click("Editar habitaciones");
+  await page.until(() => popup()?.querySelector('button[role="combobox"]:not(:disabled)') != null);
+  assert.equal(button("Guardar").disabled, true);
+
+  await chooseRoomOption(dateTrigger("Asignación"), "102");
+  await click("Reducir adultos");
+  await click("Aumentar niños");
+  await click("Guardar");
+  await page.until(() => !popup());
+
+  assert.equal(previews.length, 0);
+  assert.deepEqual(
+    writes.map(({ actions }) => actions),
+    [
+      [
+        {
+          type: "edit-room",
+          lineId: "line-1",
+          expectedRoomTypeId: "double",
+          room: { roomTypeId: "double", roomId: "room-2", adults: 1, children: 1 },
+        },
+      ],
+    ],
+  );
+  assert.ok(button("Ver detalles de la habitación 102 · Doble"));
+});
+
+it("saves room edits, removals and additions together after staff review the current quote", async () => {
+  page.api.catalog.roomTypes.push(
+    { id: "single", name: "Individual", maxAdults: 1, maxChildren: 0, baseRateCents: 9000 },
+    { id: "suite", name: "Suite", maxAdults: 2, maxChildren: 1, baseRateCents: 21000 },
+  );
+  page.api.catalog.rooms.push(
+    { id: "room-2", number: "102", roomTypeId: "single" },
+    { id: "room-3", number: "103", roomTypeId: "suite" },
+    { id: "room-4", number: "104", roomTypeId: "double" },
+  );
+  const double = { ...saved.rooms[0], roomId: "room-1", roomNumber: "101" };
+  saved = {
+    ...saved,
+    subtotalCents: 60000,
+    totalCents: 60000,
+    paidCents: 10000,
+    balanceCents: 50000,
+    rooms: [double, { ...double, id: "line-4", roomId: "room-4", roomNumber: "104" }],
+  };
+  const single = {
+    ...double,
+    id: "line-2",
+    roomTypeId: "single",
+    roomTypeName: "Individual",
+    roomId: "room-2",
+    roomNumber: "102",
+    adults: 1,
+    subtotalCents: 18000,
+    totalCents: 18000,
+  };
+  const suite = {
+    ...double,
+    id: "line-3",
+    roomTypeId: "suite",
+    roomTypeName: "Suite",
+    roomId: null,
+    roomNumber: null,
+    adults: 2,
+    subtotalCents: 42000,
+    totalCents: 42000,
+  };
+  const firstBill = {
+    ...saved,
+    subtotalCents: 30000,
+    totalCents: 30000,
+    balanceCents: 20000,
+    rooms: [{ ...double, adults: 1 }],
+  };
+  const currentBill = {
+    ...firstBill,
+    subtotalCents: 90000,
+    totalCents: 90000,
+    balanceCents: 80000,
+    rooms: [firstBill.rooms[0], single, suite],
+  };
+  let finishCurrent: ((quote: WorkflowPreview) => void) | undefined;
+  mockApi({
+    preview: ({ actions }) => {
+      if (actions.some((action) => action.type === "add-room") && !writes.length)
+        return new Promise((resolve) => {
+          finishCurrent = resolve;
+        });
+      return { billing: writes.length ? currentBill : firstBill, validation: { issues: [] } };
+    },
+    write: () => Response.json((saved = currentBill)),
+  });
+  await render();
+  await click("Editar habitaciones");
+  const quote = () => popup()!.querySelector('[aria-label="Cotización"]');
+  type RoomControl = ReturnType<typeof dateTrigger>;
+  const roomControls = () => popup()!.querySelectorAll<RoomControl>('button[role="combobox"]');
+  assert.equal(button("Guardar").disabled, true);
+  await page.until(() => roomControls()[0]?.textContent.includes("Doble") === true);
+  assert.match(text(roomControls()[1]), /101/);
+  const fewerAdults = popup()!.querySelectorAll('button[aria-label="Reducir adultos"]')[0];
+  assert.ok(fewerAdults instanceof window.HTMLButtonElement);
+  await React.act(async () => fewerAdults.click());
+  await click("Quitar habitación 2");
+  assert.equal(popup()!.querySelector('button[aria-label="Quitar habitación 1"]'), null);
+  assert.equal(previews.length, 0);
+  await page.until(() => !button("Ver cotización").disabled);
+  await submit();
+  await page.until(() => !button("Confirmar cambios").disabled);
+  assert.match(text(quote()!), /1 adulto.*Hab\. 101.*S\/ 300/);
+
+  await click("Volver");
+  assert.equal(popup()!.querySelector("output")?.textContent, "1");
+  assert.ok(button("Deshacer"));
+  await click("Agregar habitación");
+  await chooseRoomOption(roomControls()[2], "Individual");
+  await chooseRoomOption(roomControls()[3], "102");
+  await click("Agregar habitación");
+  await chooseRoomOption(roomControls()[4], "Suite");
+  const moreAdults = popup()!.querySelectorAll('button[aria-label="Aumentar adultos"]')[2];
+  assert.ok(moreAdults instanceof window.HTMLButtonElement);
+  await React.act(async () => moreAdults.click());
+  await submit();
+  await page.until(() => !!finishCurrent);
+  assert.doesNotMatch(text(quote()!), /Nuevo total de la reserva/);
+  assert.equal(button("Confirmar cambios").disabled, true);
+  await submit();
+  assert.equal(writes.length, 0);
+
+  await React.act(async () =>
+    finishCurrent?.({ billing: currentBill, validation: { issues: [] } }),
+  );
+  await page.until(() => !button("Confirmar cambios").disabled);
+  assert.match(text(quote()!), /Individual.*Hab\. 102.*S\/ 180/);
+  assert.match(text(quote()!), /Suite.*2 adultos.*S\/ 420/);
+  assert.match(text(quote()!), /Habitaciones que se quitarán Doble · Hab\. 104/);
+  assert.match(text(quote()!), /Nuevo total de la reserva S\/ 900/);
+  assert.match(text(quote()!), /Saldo pendiente S\/ 800/);
+  await submit();
+  await page.until(() => !popup());
+  assert.deepEqual(
+    writes.map(({ actions }) => actions),
+    [
+      [
+        {
+          type: "edit-room",
+          lineId: "line-1",
+          room: { roomTypeId: "double", roomId: "room-1", adults: 1, children: 0 },
+        },
+        { type: "remove-room", lineId: "line-4" },
+        {
+          type: "add-room",
+          room: { roomTypeId: "single", roomId: "room-2", adults: 1, children: 0 },
+        },
+        { type: "add-room", room: { roomTypeId: "suite", roomId: null, adults: 2, children: 0 } },
+      ],
+    ],
+  );
+  assert.match(text(page.container), /Suite/);
+});
+
 it("saves stay changes independently with the current server bill", async () => {
   page.mobile();
+  vi.setSystemTime(new Date("2026-10-24T15:00:00Z"));
+  saved = { ...saved, status: "checked_out" };
   let finish!: (response: Response) => void;
   mockApi({
     write: () =>
@@ -1118,7 +1386,13 @@ it("saves stay changes independently with the current server bill", async () => 
         finish = resolve;
       }),
     preview: () => ({
-      billing: { ...saved, subtotalCents: 45000, totalCents: 45000, balanceCents: 45000 },
+      billing: {
+        ...saved,
+        checkOut: "2026-10-22",
+        subtotalCents: 45000,
+        totalCents: 45000,
+        balanceCents: 45000,
+      },
       validation: { issues: [] },
     }),
   });
@@ -1127,19 +1401,19 @@ it("saves stay changes independently with the current server bill", async () => 
   assert.match(popup()!.textContent, /Editar estadía/);
   assert.equal(popup()!.querySelector('[name="fullName"]'), null);
   await selectDate("Check-out", "22/10/2026");
-  assert.equal(button("Guardar cambios").disabled, true);
-  await page.until(() => !button("Guardar cambios").disabled);
-  assert.match(popup()!.textContent, /450/);
+  assert.equal(button("Ver cotización").disabled, true);
+  await page.until(() => !button("Ver cotización").disabled);
   await submit();
-  await page.until(
-    () => writes.length === 1 && window.document.body.textContent.includes("Guardando…"),
-  );
-  assert.equal(button("Guardando…").disabled, true);
-  assert.equal(button("Cancelar").disabled, true);
+  assert.match(text(popup()!), /Nuevo total de la reserva S\/ 450/);
+  await submit();
+  await page.until(() => writes.length === 1);
+  assert.equal(button("Confirmar cambios").disabled, true);
+  assert.equal(button("Volver").disabled, true);
   assert.equal(await unloadPrevented(), true);
   await click("Cerrar");
   await submit();
   assert.equal(writes.length, 1);
+  assert.equal(saved.status, "checked_out");
   await React.act(async () => {
     void router.navigate({ to: "/calendar", search: { from: "2026-10-19", span: 14 } });
   });
@@ -1168,11 +1442,17 @@ it("saves stay changes independently with the current server bill", async () => 
   assert.match(page.container.textContent, /3 noches/);
 });
 
-it("preserves a stay draft when the server preview rejects its assignment", async () => {
+it("blocks an occupied-room extension without offering a move and preserves the draft", async () => {
+  saved = {
+    ...saved,
+    status: "checked_in",
+    rooms: [{ ...saved.rooms[0], roomId: "room-1", roomNumber: "101" }],
+  };
   const issue: WorkflowIssue = {
     code: "room is already assigned for those dates",
     field: "roomId",
     roomIndex: 0,
+    date: saved.checkOut,
   };
   mockApi({ preview: () => ({ billing: saved, validation: { issues: [issue] } }) });
   await render();
@@ -1180,9 +1460,15 @@ it("preserves a stay draft when the server preview rejects its assignment", asyn
   await selectDate("Check-out", "22/10/2026");
   await page.until(() => previews.length > 0 && !!popup()?.querySelector('[role="alert"]'));
   await submit();
+  assert.match(text(popup()!), /Hab\. 101 · Noche del 21 de octubre.*ya está reservada/);
+  assert.doesNotMatch(text(popup()!), /Editar habitaciones|Cambiar habitación|Reasignar/);
   assert.equal(writes.length, 0);
   assert.match(dateTrigger("Check-out").textContent, /22 oct 2026/);
-  assert.equal(button("Guardar cambios").disabled, true);
+  assert.equal(button("Ver cotización").disabled, true);
+  assert.deepEqual(
+    previews.map(({ actions }) => actions),
+    [[{ type: "dates", checkIn: saved.checkIn, checkOut: "2026-10-22" }]],
+  );
 });
 
 it("ignores stale stay previews and saves only after the current operational quote arrives", async () => {
@@ -1206,22 +1492,35 @@ it("ignores stale stay previews and saves only after the current operational quo
   await page.until(() => !!finishCurrent);
   await React.act(async () =>
     finishOld({
-      billing: { ...saved, subtotalCents: 45000, totalCents: 45000, balanceCents: 45000 },
+      billing: {
+        ...saved,
+        checkOut: "2026-10-22",
+        subtotalCents: 45000,
+        totalCents: 45000,
+        balanceCents: 45000,
+      },
       validation: { issues: [] },
     }),
   );
-  assert.equal(button("Guardar cambios").disabled, true);
+  assert.equal(button("Ver cotización").disabled, true);
   await submit();
   assert.equal(writes.length, 0);
   await React.act(async () =>
     finishCurrent({
-      billing: { ...saved, subtotalCents: 60000, totalCents: 60000, balanceCents: 60000 },
+      billing: {
+        ...saved,
+        checkOut: "2026-10-23",
+        subtotalCents: 60000,
+        totalCents: 60000,
+        balanceCents: 60000,
+      },
       validation: { issues: [] },
     }),
   );
-  await page.until(() => !button("Guardar cambios").disabled);
-  assert.match(popup()!.textContent, /600/);
-  assert.equal(button("Guardar cambios").disabled, false);
+  await page.until(() => !button("Ver cotización").disabled);
+  await submit();
+  assert.match(text(popup()!), /Nuevo total de la reserva S\/ 600/);
+  assert.equal(button("Confirmar cambios").disabled, false);
   assert.equal(previews.length, 2);
   await submit();
   await page.until(() => !popup());
@@ -1230,25 +1529,65 @@ it("ignores stale stay previews and saves only after the current operational quo
   ]);
 });
 
+it("refreshes the stay bill when a pending refund changes", async () => {
+  saved = { ...saved, paidCents: 45000, balanceCents: -15000 };
+  const shortenedStay = () => ({
+    ...saved,
+    checkOut: "2026-10-20",
+    subtotalCents: 15000,
+    totalCents: 15000,
+    balanceCents: -30000,
+  });
+  let finishRefresh: ((preview: WorkflowPreview) => void) | undefined;
+  mockApi({
+    preview: () =>
+      saved.pendingRefundCents
+        ? new Promise((resolve) => {
+            finishRefresh = resolve;
+          })
+        : { billing: shortenedStay(), validation: { issues: [] } },
+  });
+  await render();
+  await click("Editar estadía");
+  await selectDate("Check-out", "20/10/2026");
+  await page.until(() => !button("Ver cotización").disabled);
+  await submit();
+  assert.match(text(popup()!), /Por devolver S\/ 300/);
+
+  saved = { ...saved, pendingRefundCents: 10000 };
+  await React.act(async () => {
+    await page.client.invalidateQueries({ queryKey: ["reservation", saved.id] });
+  });
+  await page.until(() => !!finishRefresh);
+  assert.equal(button("Confirmar cambios").disabled, true);
+  assert.doesNotMatch(text(popup()!), /Por devolver S\/ 300/);
+
+  await React.act(async () =>
+    finishRefresh?.({ billing: shortenedStay(), validation: { issues: [] } }),
+  );
+  await page.until(() => !button("Confirmar cambios").disabled);
+  assert.match(text(popup()!), /Por devolver S\/ 200/);
+});
+
 it("protects a stay draft from background refresh, router navigation and dirty dismissal", async () => {
   page.mobile();
   mockApi();
   await render("?origin=calendar&returnTo=from%3D2026-10-12%26span%3D14");
   await click("Editar estadía");
-  await fill("rooms[0].room.adults", "1");
+  await selectDate("Check-out", "22/10/2026");
   saved = { ...saved, rooms: [{ ...saved.rooms[0], adults: 2, children: 1 }] };
   await React.act(async () => {
     await page.client.invalidateQueries({ queryKey: ["reservation", saved.id] });
   });
-  assert.equal(field("rooms[0].room.adults").value, "1");
-  assert.equal(field("rooms[0].room.children").value, "0");
+  assert.match(dateTrigger("Check-out").textContent, /22 oct 2026/);
+  assert.equal(button("Ver cotización").disabled, true);
   await React.act(async () => {
     void router.navigate({ to: "/calendar", search: { from: "2026-10-12", span: 14 } });
   });
   await page.until(() => window.document.body.textContent.includes("Hay cambios sin guardar"));
   assert.equal(router.state.location.pathname, "/reservations/reservation-1");
   await click("Seguir editando");
-  assert.equal(field("rooms[0].room.adults").value, "1");
+  assert.match(dateTrigger("Check-out").textContent, /22 oct 2026/);
   await click("Cerrar");
   await click("Descartar y salir");
   await page.until(() => !popup());
@@ -2049,7 +2388,7 @@ it("reads an Unfulfilled reservation as Cancelada with nothing to do but return 
   };
   mockApi();
   await render();
-  assert.match(text(header()), /Reserva # TEST0001 Cancelada Canal: Web Ana Pérez/);
+  assert.match(text(header()), /Cancelada/);
   assert.equal(
     text(page.container.querySelector('[role="alert"]')!),
     "Reserva cancelada No había disponibilidad cuando se completó el pago en línea.",

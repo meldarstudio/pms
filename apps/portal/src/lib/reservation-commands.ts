@@ -94,10 +94,9 @@ const previewScope = "reservation-preview";
 
 type PreviewParts =
   | [kind: "bill", actions: WorkflowAction[]]
-  | [kind: "billing", pricingKey: string]
-  | [kind: "edit", command: WorkflowCommand, pricingKey: string];
+  | [kind: "edit", command: WorkflowCommand, billingKey: string];
 
-export function reservationPreviewKey(id: string, ...parts: PreviewParts) {
+function reservationPreviewKey(id: string, ...parts: PreviewParts) {
   return [previewScope, id, ...parts] as const;
 }
 
@@ -277,6 +276,21 @@ export function useReservationPreview(
   return useQuery({
     queryKey: propertyDate ? [...key, propertyDate] : key,
     queryFn: () => previewWorkflow(id, { requestId: crypto.randomUUID(), actions }),
+    enabled,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+}
+
+export function useReservationEditPreview(
+  id: string,
+  command: WorkflowCommand,
+  billingKey: string,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: reservationPreviewKey(id, "edit", command, billingKey),
+    queryFn: () => previewWorkflow(id, command),
     enabled,
     retry: false,
     refetchOnWindowFocus: false,

@@ -108,6 +108,10 @@ Calendar check-in and checkout dates shared by every reserved room, independent 
 the viewer's timezone. A stay night includes check-in and excludes checkout.
 _Avoid_: Arrival/departure timestamps
 
+**Stay date change / Editar estadía**:
+A change to the shared check-in or checkout date for every reserved room in a reservation.
+_Avoid_: Room edit, check-in, checkout
+
 **Same-day arrival**:
 A stay whose check-in is the property date and whose checkout is a later date.
 _Avoid_: Day use, zero-night stay
@@ -335,6 +339,10 @@ _Avoid_: Refund, deleted payment, payment correction
 An online price, rate plan, and required initial payment for every room request in one
 stay, valid for 10 minutes, without holding inventory.
 _Avoid_: Hold, preview, reservation
+
+**Staff bill preview / Cotización**:
+The projected charges and balance for unsaved changes to an existing reservation.
+_Avoid_: Online quote, saved bill
 
 **Public checkout**:
 A guest's private online review of a stay draft's room requests under one rate plan, opened

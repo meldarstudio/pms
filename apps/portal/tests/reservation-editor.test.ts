@@ -30,7 +30,7 @@ describe("billing changes versus validation", () => {
     rooms: [line("101")],
   } as ReservationDetail;
 
-  it("reuses a date quote across room assignments and headcounts but expires it for pricing changes", () => {
+  it("reuses a bill key across room assignments and occupancy but changes it for pricing edits", () => {
     const price: WorkflowAction = {
       type: "dates",
       ...dates,
