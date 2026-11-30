@@ -4,20 +4,11 @@
   import type { PlanOffer } from "@/lib/reservation/offers";
   import type { RoomsBookingText } from "./text";
 
-  let {
-    offer,
-    text,
-    lang,
-    currency,
-    includeWeekday = true,
-    showSaving = false,
-  }: {
+  let { offer, text, lang, currency }: {
     offer: PlanOffer;
     text: RoomsBookingText;
     lang: Lang;
     currency: string;
-    includeWeekday?: boolean;
-    showSaving?: boolean;
   } = $props();
 
   const { cancellation, savingCents } = $derived(offer);
@@ -27,7 +18,7 @@
   {@const [before, after] = text["reservation.rate.freeUntil"].split("{date}")}
   <span class="font-semibold text-green-800">
     {before}<time datetime={cancellation.freeUntil}>
-      {formatDate(cancellation.freeUntil, lang, { includeWeekday })}
+      {formatDate(cancellation.freeUntil, lang)}
     </time>{after}
   </span>
 {:else}
@@ -37,7 +28,7 @@
       : "reservation.rate.noFree"
   ]}
 {/if}
-{#if showSaving && savingCents > 0}
+{#if savingCents > 0}
   · <span class="font-semibold text-green-800">
     {fill(text["reservation.rate.saving"], { amount: formatMoney(savingCents, currency) })}
   </span>

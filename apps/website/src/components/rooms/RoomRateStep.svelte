@@ -6,7 +6,7 @@
     AccordionPanel,
     AccordionTrigger,
   } from "@ui-sdk/svelte/accordion";
-  import type { Snippet } from "svelte";
+  import { onMount, type Snippet } from "svelte";
   import { occupancySummary } from "@/components/stay-search/stay-search";
   import { fill, formatDate, formatList, formatMoney } from "@/lib/reservation/format";
   import type { PlanOffer } from "@/lib/reservation/offers";
@@ -51,9 +51,8 @@
   const dates = $derived(
     `${formatDate(phase.search.checkIn, lang, { includeWeekday: false })} – ${formatDate(phase.search.checkOut, lang, { includeWeekday: false })}`,
   );
-  const continueHref = $derived(
-    `${reviewHref}?${searchParams({ ...draft, plan: selected.ratePlan }).toString()}`,
-  );
+  const hrefFor = (plan: RatePlanCode) => `${reviewHref}?${searchParams({ ...draft, plan })}`;
+  const continueHref = $derived(hrefFor(selected.ratePlan));
   const continueLabel = $derived(
     say("reservation.rate.continueLabel", {
       room: formatList(
@@ -64,6 +63,11 @@
     }),
   );
   let summaryContinueInView = $state(false);
+  let interactive = $state(false);
+
+  onMount(() => {
+    interactive = true;
+  });
 
   function watchSummaryContinue(node: HTMLElement) {
     const header = document.querySelector("navigation-menu")?.getBoundingClientRect().height ?? 0;
@@ -122,6 +126,23 @@
 {#snippet pets()}<p>{text["rooms.policies.petsBody"]}</p>{/snippet}
 {#snippet payment()}<p>{text["rooms.policies.paymentBody"]}</p>{/snippet}
 
+{#snippet rateDetails(offer: PlanOffer)}
+  <span class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+    <span class="text-lg font-semibold text-stone-900">
+      {say(`reservation.plan.${offer.ratePlan}`)}
+    </span>
+    <span class="ml-auto text-xl font-semibold whitespace-nowrap text-stone-900">
+      {money(offer.totalCents)}
+    </span>
+  </span>
+  <span class="col-start-2 text-sm leading-relaxed text-stone-700">
+    <RoomRateCancellation {offer} {text} {lang} {currency} />
+  </span>
+  <span class="col-start-2">
+    <RoomRatePayments {offer} {text} {currency} />
+  </span>
+{/snippet}
+
 <div id="room-rates" class={`scroll-offset ${rateLayout}`}>
   <div class="lg:col-start-1">
     <h2
@@ -135,31 +156,30 @@
       <legend class="sr-only">{say("reservation.rate.choose")}</legend>
       {#each rates as offer (offer.ratePlan)}
         {@const checked = selected.ratePlan === offer.ratePlan}
-        <label
-          class={`grid cursor-pointer grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 border p-4 md:p-5 ${checked ? "border-accent-700 bg-accent-50" : "border-stone-300 bg-white"}`}
-        >
-          <input
-            type="radio"
-            name="room-rate"
-            class="mt-1 size-5 accent-accent-700"
-            {checked}
-            onchange={() => onPlan(offer.ratePlan)}
-          />
-          <span class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-            <span class="text-lg font-semibold text-stone-900">
-              {say(`reservation.plan.${offer.ratePlan}`)}
-            </span>
-            <span class="ml-auto text-xl font-semibold whitespace-nowrap text-stone-900">
-              {money(offer.totalCents)}
-            </span>
-          </span>
-          <span class="col-start-2 text-sm leading-relaxed text-stone-700">
-            <RoomRateCancellation {offer} {text} {lang} {currency} showSaving />
-          </span>
-          <span class="col-start-2">
-            <RoomRatePayments {offer} {text} {currency} />
-          </span>
-        </label>
+        {@const card =
+          "grid cursor-pointer grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 border p-4 md:p-5"}
+        {#if interactive}
+          <label
+            class={`${card} ${checked ? "border-accent-700 bg-accent-50" : "border-stone-300 bg-white"}`}
+          >
+            <input
+              type="radio"
+              name="room-rate"
+              class="mt-1 size-5 accent-accent-700"
+              {checked}
+              onchange={() => onPlan(offer.ratePlan)}
+            />
+            {@render rateDetails(offer)}
+          </label>
+        {:else}
+          <a
+            class={`${card} border-stone-300 bg-white hover:border-accent-700`}
+            href={hrefFor(offer.ratePlan)}
+          >
+            <RoomIcon name="next" class="mt-1.5 size-5 text-accent-800" />
+            {@render rateDetails(offer)}
+          </a>
+        {/if}
       {/each}
     </fieldset>
   </div>

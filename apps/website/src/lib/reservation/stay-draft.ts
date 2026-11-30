@@ -4,7 +4,6 @@ import {
   firstOpenRequest,
   ratePlanCodes,
   ratesOpen,
-  type RatePlanCode,
   type RoomRequest,
   type StaySearch,
 } from "./search";
@@ -71,11 +70,11 @@ export function stayRates(search: StaySearch, offersFor: OffersFor): PlanOffer[]
   });
 }
 
-const cheapestPlan = (rates: PlanOffer[]): RatePlanCode | null =>
+export const lowestOffer = (rates: readonly PlanOffer[]) =>
   rates.reduce<PlanOffer | undefined>(
     (lowest, offer) => (!lowest || offer.totalCents < lowest.totalCents ? offer : lowest),
     undefined,
-  )?.ratePlan ?? null;
+  );
 
 function moveTo(search: StaySearch, at: number, offersFor: OffersFor): StaySearch {
   const next = { ...search, at };
@@ -83,7 +82,7 @@ function moveTo(search: StaySearch, at: number, offersFor: OffersFor): StaySearc
   const rates = stayRates(next, offersFor);
   const plan = rates.some((offer) => offer.ratePlan === search.plan)
     ? search.plan
-    : cheapestPlan(rates);
+    : (lowestOffer(rates)?.ratePlan ?? null);
   return { ...next, plan };
 }
 

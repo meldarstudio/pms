@@ -25,14 +25,14 @@ function roomsPath(
 }
 
 const room = (page: Page, name: string) => page.getByRole("article", { name });
-const rateLinks = (card: ReturnType<typeof room>) =>
-  card.getByRole("link", { name: /^Continuar con .*tarifa/ });
+const rateLink = (card: ReturnType<typeof room>) =>
+  card.getByRole("link", { name: /^Ver tarifas/ });
 const tomorrowNightLink = (page: Page) =>
   page.getByRole("link", {
     name: /^(check tomorrow night|consulte la disponibilidad para mañana por la noche) \(.+\)$/,
   });
 
-test("a room's dates button picks the stay on the rooms page and books a rate straight to review", async ({
+test("a room's dates button picks the stay, then the chosen rate carries through to Review", async ({
   page,
 }) => {
   const stay = openStay();
@@ -43,7 +43,7 @@ test("a room's dates button picks the stay on the rooms page and books a rate st
   await expect(page.getByRole("article").first()).toHaveAccessibleName("Suite Matrimonial");
   const steps = page.getByRole("navigation", { name: "Pasos de la reserva" });
   await expect(steps.getByText("Habitación", { exact: true })).toBeVisible();
-  await expect(steps.getByText("Tarifa", { exact: true })).toHaveCount(0);
+  await expect(steps.getByText("Tarifa", { exact: true })).toBeVisible();
   await expect(steps.getByText("Pago", { exact: true })).toBeVisible();
   await expect(steps.getByRole("button")).toHaveCount(0);
   await expect(steps.getByRole("link")).toHaveCount(0);
@@ -60,39 +60,39 @@ test("a room's dates button picks the stay on the rooms page and books a rate st
     ),
   );
   await expect(page.getByRole("article").first()).toHaveAccessibleName("Suite Matrimonial");
-  await expect(king.getByText("Desde", { exact: true })).toHaveCount(0);
+  await expect(king).toContainText(/Desde S\/\s180\.00/);
   await expect(king).toContainText("Total por 2 noches");
+  await expect(king).not.toContainText(/Flexible|No reembolsable/);
   const family = room(page, "Suite Familiar");
   await expect(family).toContainText("Esta habitación no se puede reservar en línea");
-  await expect(rateLinks(family)).toHaveCount(0);
+  await expect(rateLink(family)).toHaveCount(0);
   const contact = family.getByRole("link", { name: "WhatsApp", exact: true });
   await expect(contact).toHaveAttribute("href", /^https:\/\/wa\.me\/51992755015\?text=/);
   expect(new URL((await contact.getAttribute("href"))!).searchParams.get("text")).toContain(
     "Hola, quisiera reservar.",
   );
 
-  const flexible = king.getByRole("link", {
-    name: "Continuar con Suite Matrimonial, tarifa Flexible",
+  const offerReads: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/public/offers") offerReads.push(request.url());
   });
-  await expect(flexible).toContainText(/Flexible\s*S\/\s200\.00/);
-  await expect(flexible.locator("time")).toHaveAttribute("datetime", daysFromToday(118));
-  await expect(flexible).toContainText(/A pagar al reservar\s*S\/\s100\.00/);
-  await expect(flexible).toContainText(/Pago en el hotel\s*S\/\s100\.00/);
-  const nonRefundable = king.getByRole("link", {
-    name: "Continuar con Suite Matrimonial, tarifa No reembolsable",
-  });
-  await expect(nonRefundable).toContainText(/No reembolsable\s*S\/\s180\.00/);
-  await expect(nonRefundable).toContainText("Sin cancelación gratuita");
-  await expect(nonRefundable).toContainText(/A pagar al reservar\s*S\/\s180\.00/);
-  await expect(nonRefundable).not.toContainText("Pago en el hotel");
-  await expect(flexible).toHaveAttribute("href", /types=king&plan=flexible&room=king$/);
+  await rateLink(king).click();
+  await expect(steps.locator('[aria-current="step"]')).toHaveText("Tarifa");
+  await expect(page.getByRole("radio", { name: /Flexible.*S\/\s200\.00/ })).toBeVisible();
+  await expect(page.getByRole("radio", { name: /No reembolsable.*S\/\s180\.00/ })).toBeChecked();
+  await page.goBack();
+  await expect(rateLink(king)).toBeVisible();
+  await page.goForward();
+  const summary = page.getByRole("complementary", { name: "Su estadía" });
+  await expect(summary).toContainText(/A pagar al reservar\s*S\/\s180\.00/);
 
-  await nonRefundable.click();
+  await summary.getByRole("link", { name: /tarifa No reembolsable/ }).click();
   await expect(page).toHaveURL(
     new RegExp(
       `/reservar/revisar/\\?checkIn=${stay.checkIn}&checkOut=${stay.checkOut}&adults=1&children=0&types=king&plan=non_refundable&room=king$`,
     ),
   );
+  expect(offerReads).toEqual([]);
 });
 
 test("the tomorrow link exposes a live search before JavaScript and a shared stay resumes through Review", async ({
@@ -141,10 +141,11 @@ test("the tomorrow link exposes a live search before JavaScript and a shared sta
         "href",
         `https://www.hotelmanantialchurin.com${prefix}/habitaciones/`,
       );
-      const flexible = bare
-        .getByRole("article")
-        .first()
-        .getByRole("link", { name: /Flexible/ });
+      const king = bare.getByRole("article").first();
+      await expect(king).toContainText(/(?:From|Desde) S\/\s225\.00/);
+      await expect(king).not.toContainText(/Flexible/);
+      await king.getByRole("link", { name: /^(See rates|Ver tarifas)/ }).click();
+      const flexible = bare.getByRole("link", { name: /Flexible/ }).first();
       await expect(flexible).toContainText(/Flexible\s*S\/\s250\.00/);
       await expect(flexible).toHaveAttribute(
         "href",
@@ -156,7 +157,7 @@ test("the tomorrow link exposes a live search before JavaScript and a shared sta
     await expect(
       room(bare, "Doble Premium").getByRole("button", { name: "Agotada" }),
     ).toBeDisabled();
-    await expect(room(bare, "Suite Matrimonial")).toContainText(/S\/\s200\.00/);
+    await expect(room(bare, "Suite Matrimonial")).toContainText(/S\/\s180\.00/);
     await bare.goto(roomsPath(allSoldOutStay()));
     await expect(bare.getByRole("region", { name: /Ninguna habitación/ })).toBeVisible();
     await bare.goto("/habitaciones/?checkIn=");
@@ -166,7 +167,9 @@ test("the tomorrow link exposes a live search before JavaScript and a shared sta
 
     const shared = roomsPath(stay, { adults: "2,1", children: "0,0", types: "king,double" });
     await bare.goto(shared);
-    await expect(bare.getByRole("radio", { name: /Flexible.*S\/\s490\.00/ })).toBeVisible();
+    await expect(bare.getByRole("link", { name: /Flexible/ }).first()).toContainText(
+      /S\/\s490\.00/,
+    );
 
     const offerReads: string[] = [];
     page.on("request", (request) => {
@@ -218,7 +221,7 @@ test("changing dates hides the old prices and rate links until new prices arrive
 }) => {
   await page.goto(roomsPath(openStay()));
   const king = room(page, "Suite Matrimonial");
-  await expect(rateLinks(king)).toHaveCount(2);
+  await expect(rateLink(king)).toBeVisible();
   await expect(king).toContainText("Total por 2 noches");
 
   await page.locator("#stay-check-in").click();
@@ -239,13 +242,13 @@ test("changing dates hides the old prices and rate links until new prices arrive
     await expect(page.locator("[data-search-status]")).toContainText("Consultando disponibilidad…");
     await expect(page.locator('[aria-busy="true"]')).toBeVisible();
     await expect(king.getByRole("heading", { name: "Suite Matrimonial" })).toBeVisible();
-    await expect(rateLinks(king)).toHaveCount(0);
+    await expect(rateLink(king)).toHaveCount(0);
     await expect(king).not.toContainText(/S\/\s\d/);
   } finally {
     release();
   }
 
-  await expect(rateLinks(king)).toHaveCount(2);
+  await expect(rateLink(king)).toBeVisible();
   await expect(king).toContainText("Total por 3 noches");
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
 });
@@ -255,8 +258,8 @@ test("sold-out rooms are shown as sold out, not as a service failure", async ({ 
   await expect(
     room(page, "Doble Premium").getByRole("button", { name: "Agotada", exact: true }),
   ).toBeDisabled();
-  await expect(rateLinks(room(page, "Doble Premium"))).toHaveCount(0);
-  await expect(rateLinks(room(page, "Suite Matrimonial"))).toHaveCount(2);
+  await expect(rateLink(room(page, "Doble Premium"))).toHaveCount(0);
+  await expect(rateLink(room(page, "Suite Matrimonial"))).toBeVisible();
 
   await page.locator("#stay-check-in").click();
   await expect(page.getByRole("dialog")).toBeVisible();
@@ -276,12 +279,12 @@ test("sold-out rooms are shown as sold out, not as a service failure", async ({ 
     await expect(page.locator("[data-search-status]")).toContainText("Consultando disponibilidad");
     const double = room(page, "Doble Premium");
     await expect(double).not.toContainText("Agotada");
-    await expect(rateLinks(double)).toHaveCount(0);
+    await expect(rateLink(double)).toHaveCount(0);
     await expect(double).not.toContainText(/S\/\s\d/);
   } finally {
     release();
   }
-  await expect(rateLinks(room(page, "Doble Premium"))).toHaveCount(2);
+  await expect(rateLink(room(page, "Doble Premium"))).toBeVisible();
   await expect(room(page, "Doble Premium")).not.toContainText("Agotada");
 
   await page.goto(roomsPath(allSoldOutStay(), { room: "double" }));
@@ -310,7 +313,7 @@ test("a preferred room that doesn't fit is never swapped for another", async ({ 
   await expect(page.getByRole("region", { name: /Su habitación preferida/ })).toContainText(
     "Suite Matrimonial: sin capacidad para los huéspedes de esta habitación.",
   );
-  await expect(rateLinks(room(page, "Doble Premium"))).toHaveCount(2);
-  await expect(rateLinks(room(page, "Suite Matrimonial"))).toHaveCount(0);
+  await expect(rateLink(room(page, "Doble Premium"))).toBeVisible();
+  await expect(rateLink(room(page, "Suite Matrimonial"))).toHaveCount(0);
   await expect(page).not.toHaveURL(/plan=/);
 });

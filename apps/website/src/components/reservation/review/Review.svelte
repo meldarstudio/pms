@@ -136,7 +136,9 @@
     ),
   );
   const room = $derived(stayRooms[0] ?? null);
-  const ratesHref = $derived(search ? `${chooseHref}?${searchParams(search)}` : chooseHref);
+  const ratesHref = $derived(
+    search ? `${chooseHref}?${searchParams(search)}#offer-steps` : chooseHref,
+  );
   const choiceHref = $derived.by(() => {
     if (!search) return chooseHref;
     const [only, ...others] = search.requests;
@@ -196,7 +198,6 @@
     <BookingSteps
       {text}
       current="review"
-      singleRoom={search?.requests.length === 1}
       hrefs={{ room: choiceHref, rate: ratesHref }}
     />
     <h1 class="mt-6 text-2xl font-semibold text-pretty text-stone-900 md:text-3xl">
