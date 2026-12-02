@@ -22,9 +22,9 @@ test("a chosen offer is reviewed with server amounts and its terms are accepted"
 }) => {
   const params = new URLSearchParams({ ...openStay(), adults: "2", children: "0" });
   await page.goto(`/habitaciones/?${params.toString()}`);
-  await page
-    .getByRole("link", { name: "Continuar con Suite Matrimonial, tarifa Flexible" })
-    .click();
+  await page.getByRole("link", { name: "Ver tarifas de Suite Matrimonial" }).click();
+  await page.getByRole("radio", { name: /^Flexible/ }).check();
+  await page.getByRole("complementary", { name: "Su estadía" }).getByRole("link").click();
 
   await expect(page).toHaveURL(/\/reservar\/revisar\/\?/);
   expect([...new URL(page.url()).searchParams.keys()].toSorted()).toEqual(
@@ -89,7 +89,5 @@ test("a room lost before review returns to the rooms without picking another", a
   await expect(
     page.getByText(/Su habitación preferida, Doble Premium, no está disponible/),
   ).toBeVisible();
-  await expect(
-    page.getByRole("link", { name: /^Continuar con Doble Premium, tarifa/ }),
-  ).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Ver tarifas de Doble Premium" })).toHaveCount(0);
 });

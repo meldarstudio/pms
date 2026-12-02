@@ -57,7 +57,7 @@
   };
   const unavailableStates = ["sold_out", "too_many_guests", "offline"] as const;
   type HistoryWrite = "push" | "replace" | "none";
-  type PendingFocus = { kind: "rates" } | { kind: "step" } | null;
+  type PendingFocus = { kind: "rates" } | { kind: "step"; room: RoomId | null } | null;
 
   function offersIn(rooms: RoomView[], found?: OfferSearchResult): OffersFor {
     const byType = new Map(found?.roomTypes.map((type) => [type.id, type]));
@@ -189,11 +189,11 @@
     searchParams(a).toString() === searchParams(b).toString();
 
   function focusAfter(previous: StaySearch, next: StaySearch): PendingFocus {
-    if (next.requests.length === 1) return null;
-    const before = previous.requests.length > 1 && ratesOpen(previous);
+    const before = ratesOpen(previous);
     const after = ratesOpen(next);
     if (after && !before) return { kind: "rates" };
-    if (!after && (before || previous.at !== next.at)) return { kind: "step" };
+    if (!after && (before || previous.at !== next.at))
+      return { kind: "step", room: previous.requests[next.at]?.room ?? null };
     return null;
   }
 
@@ -306,13 +306,21 @@
       return;
     }
     const step = document.getElementById("room-step-title");
-    const chosen = current.requests[current.at]?.room;
-    const chosenButton = chosen ? document.getElementById(`room-rates-${chosen}`) : null;
-    if (focus?.kind === "step" && step) {
-      document.getElementById("offer-steps")?.scrollIntoView({ block: "start" });
-      step.focus({ preventScroll: true });
-    } else if (focus?.kind === "step" && chosenButton) chosenButton.focus();
-    else if (position) {
+    if (focus?.kind === "step") {
+      if (step) {
+        document.getElementById("offer-steps")?.scrollIntoView({ block: "start" });
+        step.focus({ preventScroll: true });
+        return;
+      }
+      const room = current.requests[current.at]?.room ?? focus.room;
+      const roomLink = room ? document.getElementById(`room-rates-${room}`) : null;
+      if (roomLink) {
+        scrollToShow(document.getElementById("offer-steps"), roomLink);
+        roomLink.focus({ preventScroll: true });
+        return;
+      }
+    }
+    if (position) {
       if (noticePanel) scrollToShow(noticePanel);
       else {
         const first = ordered.find((room) => choiceOf(room.id) === "choosable");
@@ -351,8 +359,11 @@
     if (address.at > 0) show({ ...address, at: address.at - 1 }, "push", false);
   }
 
-  function changeRoom() {
-    show({ ...address, at: 0 }, "push", false);
+  function navigateRoom(event: MouseEvent, next: StaySearch) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+      return;
+    event.preventDefault();
+    show(next, "push", false);
   }
 
   function choosePlan(plan: RatePlanCode) {
@@ -427,6 +438,7 @@
   {lang}
   {text}
   {searchCopy}
+  {action}
   {reviewHref}
   rooms={ordered}
   {details}
@@ -438,6 +450,6 @@
   onOpenRoom={openRoom}
   onContinue={continueRoom}
   onPrevious={previousRoom}
-  onChangeRoom={changeRoom}
+  onNavigate={navigateRoom}
   onPlan={choosePlan}
 />

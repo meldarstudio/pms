@@ -97,7 +97,9 @@ test("the complete English Non-refundable journey sends its saved confirmation a
     children: "0",
   });
   await page.goto(`/en/habitaciones/?${stay.toString()}`);
-  await page.getByRole("link", { name: "Continue with King room, Non-refundable rate" }).click();
+  await page.getByRole("link", { name: "See rates for King room" }).click();
+  await page.getByRole("radio", { name: /^Non-refundable/ }).check();
+  await page.getByRole("complementary", { name: "Your stay" }).getByRole("link").click();
   await expect(page.locator('[data-amount="total"]')).toHaveText(/S\/\s180\.00/);
   await expect(page.locator('[data-amount="now"]')).toHaveText(/S\/\s180\.00/);
   await expect(page.locator('[data-amount="remaining"]')).toBeHidden();
