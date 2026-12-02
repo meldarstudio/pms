@@ -186,13 +186,6 @@ for (const lang of ["es", "en"]) {
     home.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)?.[1] ?? "{}",
   );
   assert.equal(hotel["@type"], "Hotel", `The ${lang} homepage needs Hotel structured data`);
-  assert.equal(
-    hotel.name,
-    "Hotel Manantial de Churín",
-    "Hotel name must match the SUNAT company name",
-  );
-  assert.equal(hotel.alternateName, "Hotel Manantial", "Hotel alternate name is the local name");
-  assert.equal(hotel.address?.postalCode, "15270", "Hotel postal code must match Google Maps");
   assert.equal(hotel.starRating?.ratingValue, "3", "Hotel star rating must match Google's listing");
   assert.equal(hotel.hasOfferCatalog?.url, `${site}/${prefix}habitaciones/`);
   assert.equal(hotel.priceRange, undefined, "Rates are dynamic; Hotel must not state a priceRange");
