@@ -12,6 +12,7 @@ import {
   longitude,
   mapsUrl,
   phoneNumber,
+  postalCode,
   taxId,
 } from "@/lib/constants";
 
@@ -47,7 +48,8 @@ export async function getHotelStructuredData({ url, site, rates }: HotelStructur
     "@context": "https://schema.org",
     "@type": "Hotel",
     "@id": `${url}#hotel`,
-    name: BUSINESS_NAME,
+    name: "Hotel Manantial de Churín",
+    alternateName: BUSINESS_NAME,
     url,
     image: await getHotelPhotoUrls(site),
     starRating: { "@type": "Rating", ratingValue: "3" },
@@ -70,6 +72,7 @@ export async function getHotelStructuredData({ url, site, rates }: HotelStructur
       "@type": "PostalAddress",
       streetAddress: address,
       addressLocality: "Churín",
+      postalCode,
       addressCountry: "PE",
     },
     geo: {
