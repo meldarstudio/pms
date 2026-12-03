@@ -13,7 +13,7 @@ Sign in to the local portal as owner `kevin` with password `owner horse battery 
 
 ## Toolchain and validation
 
-- Use pnpm, not npm or npx. Run project commands from the repo root. Use the Node version in `.node-version` and pnpm version in `package.json`. Root `package.json` scripts are the command reference.
+- Run local project commands from the repo root with `vp env exec pnpm <command>` (for example, `vp env exec pnpm check`). Vite+ resolves Node from `.node-version` and pnpm from `package.json`. Root `package.json` scripts are the command reference.
 - Before changing tests or reviewing code, read [CODING_STANDARDS.md](CODING_STANDARDS.md). Run affected tests and `pnpm check` for code changes; checks do not run tests.
 - Root `vite.config.ts` owns formatting; package configs own lint and type checks.
 - Keep TypeScript and Zod dependencies as `"catalog:"`; use the APIs of the versions in `pnpm-workspace.yaml`.
