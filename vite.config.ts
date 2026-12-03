@@ -6,7 +6,6 @@ export default defineConfig({
     astro: true,
     ignorePatterns: [
       "pnpm-lock.yaml",
-      "skills-lock.json",
       "apps/backend/drizzle/meta/**",
       ".agents/skills/**",
       "**/coverage/**",
