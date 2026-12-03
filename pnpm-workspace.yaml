@@ -66,6 +66,9 @@ packageExtensions:
   "svelte-check@4.7.8":
     dependencies:
       typescript: 6.0.3
+skills:
+  dirs:
+    - .agents/skills
 permissions:
   "@ui-sdk/core":
     skills: true

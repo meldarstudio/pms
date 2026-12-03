@@ -9,6 +9,7 @@ dist-ssr/
 .dev.vars
 *.local
 .DS_Store
+/.agents/skills/.gitignore
 /.agents/skills/pnpm-*
 .cursor/skills/verify-pms/.run/
 .cursor/skills/verify-pms/artifacts/
